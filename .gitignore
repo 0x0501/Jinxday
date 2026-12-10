@@ -1,0 +1,27 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.nitro
+.tanstack
+.wrangler
+.output
+.vinxi
+__unconfig*
+todos.json
+.env.local
+coverage
+*.tsbuildinfo
+.cloudflared
+src/paraglide
+
+# Playwright
+apps/web/test-results/
+apps/web/playwright-report/
+
+# design-tool working files
+.taste-skill/
+# paraglide/inlang generated cache
+apps/web/project.inlang/cache/

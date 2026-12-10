@@ -1,0 +1,35 @@
+{
+  "name": "jinx-day",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --cwd apps/web dev:all",
+    "build": "bun --filter @jinx/web build",
+    "test": "bun test packages",
+    "typecheck": "bun --filter '*' typecheck",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "db:up": "docker compose up -d postgres",
+    "db:generate": "bun --filter @jinx/db generate",
+    "db:migrate": "bun --filter @jinx/db migrate",
+    "db:seed": "bun --filter @jinx/db seed",
+    "tunnel": "cloudflared tunnel --config ~/.cloudflared/jinx-day.yml run jinx-day",
+    "worker": "bun run --cwd apps/web worker",
+    "dev:web": "bun run --cwd apps/web dev",
+    "e2e": "bun run --cwd apps/web e2e",
+    "tunnel:quick": "cloudflared tunnel --url http://localhost:3000",
+    "serve": "bun run --cwd apps/web build && bun run --cwd apps/web serve:all"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^6.0.2"
+  }
+}
