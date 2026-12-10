@@ -37,6 +37,16 @@ function button(text: string, type: string, value: CardAction, confirm?: string)
   }
 }
 
+/**
+ * Escape text people typed (names, swap messages, reasons) before it goes into card markdown, so
+ * it can't add links, mentions or formatting. Card markdown accepts HTML character references.
+ */
+export function mdText(v: string | null | undefined) {
+  return String(v ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[&<>*_~`[\]()#\\|!]/g, (c) => `&#${c.charCodeAt(0)};`)
+}
+
 function openAppButton(appUrl: string | undefined) {
   if (!appUrl) return []
   return [
@@ -63,20 +73,20 @@ export interface SwapCardInput {
 function swapSummary(i: SwapCardInput, forTarget: boolean) {
   const lines = forTarget
     ? [
-        `**${i.requesterName}** 想与你换休：`,
-        `- **${i.dateLabel}**：你改为 **上班**，${i.requesterName} 休息`,
+        `**${mdText(i.requesterName)}** 想与你换休：`,
+        `- **${i.dateLabel}**：你改为 **上班**，${mdText(i.requesterName)} 休息`,
         i.exchangedDateLabel
-          ? `- **${i.exchangedDateLabel}**：你改为 **休息**，${i.requesterName} 上班`
+          ? `- **${i.exchangedDateLabel}**：你改为 **休息**，${mdText(i.requesterName)} 上班`
           : `- 本周你的休息日将返还为 **排班调休 +1 天**（可另选休息日）`,
       ]
     : [
-        `你向 **${i.targetName}** 发起了换休：`,
-        `- **${i.dateLabel}**：你休息，${i.targetName} 上班`,
+        `你向 **${mdText(i.targetName)}** 发起了换休：`,
+        `- **${i.dateLabel}**：你休息，${mdText(i.targetName)} 上班`,
         ...(i.exchangedDateLabel
-          ? [`- **${i.exchangedDateLabel}**：你上班，${i.targetName} 休息`]
+          ? [`- **${i.exchangedDateLabel}**：你上班，${mdText(i.targetName)} 休息`]
           : []),
       ]
-  if (i.message) lines.push(`\n> ${i.message}`)
+  if (i.message) lines.push(`\n> ${mdText(i.message)}`)
   return lines.join('\n')
 }
 
@@ -113,7 +123,7 @@ export function swapRequestCard(i: SwapCardInput) {
 /** Card sent to the requester, with Withdraw while pending. */
 export function swapRequesterCard(i: SwapCardInput) {
   return card('换休申请已发送', 'turquoise', [
-    md(`${swapSummary(i, false)}\n\n等待 ${i.targetName} 确认…`),
+    md(`${swapSummary(i, false)}\n\n等待 ${mdText(i.targetName)} 确认…`),
     {
       tag: 'column_set',
       columns: [
@@ -156,7 +166,7 @@ export function swapFinalCard(
   const f = FINAL[status] ?? FINAL.failed!
   return card(f.title, f.template, [
     md(
-      `**${i.requesterName}** ⇄ **${i.targetName}** · ${i.dateLabel}${i.exchangedDateLabel ? ` / ${i.exchangedDateLabel}` : ''}`,
+      `**${mdText(i.requesterName)}** ⇄ **${mdText(i.targetName)}** · ${i.dateLabel}${i.exchangedDateLabel ? ` / ${i.exchangedDateLabel}` : ''}`,
     ),
     md(detail ? `${f.text}\n${detail}` : f.text),
     ...openAppButton(i.appUrl),
@@ -180,7 +190,7 @@ export function scheduleChangedCard(opts: {
   const body = opts.lines.map((l) => `- **${l.dateLabel}**：${l.from} → **${l.to}**`).join('\n')
   return card(opts.title, opts.template ?? 'blue', [
     md(body || '你的排班已更新。'),
-    ...(opts.reason ? [md(`原因：${opts.reason}`)] : []),
+    ...(opts.reason ? [md(`原因：${mdText(opts.reason)}`)] : []),
     ...openAppButton(opts.appUrl),
   ])
 }

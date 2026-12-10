@@ -19,3 +19,12 @@ describe('parseWebhook', () => {
     expect(parseWebhook(body(), h, { encryptKey: 'k' }).kind).toBe('invalid')
   })
 })
+
+describe('mdText', () => {
+  test('neutralises markdown links and formatting', async () => {
+    const { mdText } = await import('./cards')
+    const out = mdText('[click](https://evil.test) **x**\nnext')
+    expect(out).not.toMatch(/[[\]()*\n]/)
+    expect(out).toContain('click')
+  })
+})
