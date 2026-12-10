@@ -35,7 +35,12 @@ export const Route = createFileRoute('/api/admin/export')({
           .where(and(gte(scheduleDays.date, from), lte(scheduleDays.date, to)))
         const cell = new Map(rows.map((r) => [`${r.employeeId}:${r.date}`, r.status]))
         const dates = eachDate(from, to)
-        const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+        // names come from Feishu: a leading = + - @ would run as a formula in Excel, so defuse it
+        const esc = (v: unknown) => {
+          const t = String(v ?? '')
+          const safe = /^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t) ? `'${t}` : t
+          return `"${safe.replace(/"/g, '""')}"`
+        }
         const lines = [
           [
             m.ppl_col_person(),
