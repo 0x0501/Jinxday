@@ -206,15 +206,13 @@ async function swapFinal(job: JobRow) {
   const ctx = await swapCardInput(swapId)
   if (!ctx) return done([job.id], 'swap missing')
   if (!feishuEnabled()) return done([job.id], SKIP_UNCONFIGURED)
-  const card = swapFinalCard(
-    ctx.input,
-    ctx.swap.status,
-    swapFailZh(detail ?? ctx.swap.failureReason ?? undefined),
-  )
-  for (const [messageId, userId] of [
-    [ctx.swap.targetMessageId, ctx.tgt.userId],
-    [ctx.swap.requesterMessageId, ctx.req.userId],
+  const reason = swapFailZh(detail ?? ctx.swap.failureReason ?? undefined)
+  for (const [messageId, userId, viewer] of [
+    [ctx.swap.targetMessageId, ctx.tgt.userId, 'target'],
+    [ctx.swap.requesterMessageId, ctx.req.userId, 'requester'],
   ] as const) {
+    // each side reads it from their own point of view ("you declined" vs "they declined")
+    const card = swapFinalCard(ctx.input, ctx.swap.status, viewer, reason)
     if (messageId) await feishu.im.updateCard(messageId, card)
     else await feishu.im.sendCard(userId, card, 'user_id', `swap-f-${swapId}-${userId}`)
   }

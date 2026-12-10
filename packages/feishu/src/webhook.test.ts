@@ -28,3 +28,14 @@ describe('mdText', () => {
     expect(out).toContain('click')
   })
 })
+
+describe('swapFinalCard', () => {
+  test('words a decline for each side', async () => {
+    const { swapFinalCard } = await import('./cards')
+    const i = { swapId: 's', requesterName: 'A', targetName: 'B', dateLabel: '12/17' }
+    const text = (v: 'requester' | 'target') => JSON.stringify(swapFinalCard(i, 'declined', v))
+    expect(text('requester')).toContain('对方拒绝了这次换休')
+    expect(text('target')).toContain('你拒绝了这次换休')
+    expect(text('target')).not.toContain('对方拒绝')
+  })
+})

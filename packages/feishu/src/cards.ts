@@ -145,14 +145,23 @@ export function swapRequesterCard(i: SwapCardInput) {
   ])
 }
 
-const FINAL: Record<string, { title: string; template: Template; text: string }> = {
+type Viewer = 'requester' | 'target'
+type FinalText = { title: string; template: Template; text: string }
+/** Wording per outcome; where it differs, by who is reading (the requester or the target). */
+const FINAL: Record<string, FinalText | Record<Viewer, FinalText>> = {
   accepted: {
     title: '换休已生效',
     template: 'green',
     text: '双方排班已更新，飞书考勤将按新排班提醒打卡。',
   },
-  declined: { title: '换休被拒绝', template: 'orange', text: '对方拒绝了这次换休。' },
-  withdrawn: { title: '换休已撤回', template: 'grey', text: '申请人已撤回这次换休。' },
+  declined: {
+    requester: { title: '换休被拒绝', template: 'orange', text: '对方拒绝了这次换休。' },
+    target: { title: '已拒绝换休', template: 'grey', text: '你拒绝了这次换休。' },
+  },
+  withdrawn: {
+    requester: { title: '换休已撤回', template: 'grey', text: '你撤回了这次换休。' },
+    target: { title: '换休已撤回', template: 'grey', text: '申请人已撤回这次换休。' },
+  },
   expired: { title: '换休已过期', template: 'grey', text: '日期已过，申请自动失效。' },
   failed: { title: '换休未能生效', template: 'red', text: '排班已发生变化，无法完成换休。' },
 }
@@ -161,9 +170,11 @@ const FINAL: Record<string, { title: string; template: Template; text: string }>
 export function swapFinalCard(
   i: SwapCardInput,
   status: keyof typeof FINAL | string,
+  viewer: Viewer,
   detail?: string,
 ) {
-  const f = FINAL[status] ?? FINAL.failed!
+  const entry = FINAL[status] ?? FINAL.failed!
+  const f = 'text' in entry ? entry : entry[viewer]
   return card(f.title, f.template, [
     md(
       `**${mdText(i.requesterName)}** ⇄ **${mdText(i.targetName)}** · ${i.dateLabel}${i.exchangedDateLabel ? ` / ${i.exchangedDateLabel}` : ''}`,

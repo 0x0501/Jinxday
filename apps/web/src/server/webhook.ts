@@ -48,6 +48,8 @@ async function onCardAction(p: CardActionPayload) {
         appUrl: appLink('/me'),
       },
       r.status,
+      // this card replaces the one the clicker is looking at
+      actor.id === r.swap.requesterId ? 'requester' : 'target',
       'detail' in r ? r.detail : undefined,
     )
     const msg: Record<string, string> = {
