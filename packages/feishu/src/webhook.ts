@@ -52,6 +52,10 @@ export function parseWebhook(
   headers: Headers,
   secrets: WebhookSecrets,
 ): WebhookParseResult {
+  // fail closed: without a shared secret anyone could post fake card actions
+  if (!secrets.verificationToken && !secrets.encryptKey)
+    return { kind: 'invalid', reason: 'no FEISHU_VERIFICATION_TOKEN or FEISHU_ENCRYPT_KEY set' }
+
   let outer: Record<string, unknown>
   try {
     outer = JSON.parse(rawBody)
@@ -60,7 +64,8 @@ export function parseWebhook(
   }
 
   let data = outer as CardActionPayload & Record<string, unknown>
-  if (typeof outer.encrypt === 'string') {
+  const encrypted = typeof outer.encrypt === 'string'
+  if (encrypted) {
     if (!secrets.encryptKey)
       return { kind: 'invalid', reason: 'encrypted body but FEISHU_ENCRYPT_KEY not set' }
     try {
@@ -87,6 +92,11 @@ export function parseWebhook(
       .digest('hex')
     if (!safeEqual(expected, signature)) return { kind: 'invalid', reason: 'signature mismatch' }
   }
+
+  // with only an Encrypt Key configured, a request must prove it knows the key: by being
+  // encrypted with it, or by a valid signature
+  if (!secrets.verificationToken && !encrypted && !signature)
+    return { kind: 'invalid', reason: 'unsigned, unencrypted request' }
 
   const eventType = data.header?.event_type ?? (data.type as string | undefined) ?? 'unknown'
   return { kind: 'event', eventType, payload: data }
