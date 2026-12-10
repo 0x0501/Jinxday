@@ -1,9 +1,27 @@
 import { feishuConfigFromEnv } from '@jinx/feishu'
 
+const DEV_SECRET = 'dev-insecure-secret-change-me-please-32chars'
+
+/**
+ * The session signing secret. The built-in fallback is public, so it is only allowed while the app
+ * is reachable from this machine alone (not in production, not behind a public https URL).
+ */
+function authSecret() {
+  const s = process.env.BETTER_AUTH_SECRET
+  const exposed =
+    process.env.NODE_ENV === 'production' || (process.env.APP_URL ?? '').startsWith('https://')
+  if (s && s.length >= 32 && !/change-?me/i.test(s)) return s
+  if (exposed)
+    throw new Error(
+      'BETTER_AUTH_SECRET must be set to a random value of at least 32 characters (openssl rand -base64 32)',
+    )
+  return s || DEV_SECRET
+}
+
 export const env = {
   /** Public base URL (cloudflared tunnel in dev). Used for OAuth redirects and card links. */
   appUrl: (process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
-  authSecret: process.env.BETTER_AUTH_SECRET ?? 'dev-insecure-secret-change-me-please-32chars',
+  authSecret: authSecret(),
   timeZone: process.env.TZ_COMPANY ?? 'Asia/Shanghai',
   /** Dev-only: allow signing in as any seeded employee without Feishu. */
   devLogin: process.env.DEV_LOGIN === '1' && process.env.NODE_ENV !== 'production',
