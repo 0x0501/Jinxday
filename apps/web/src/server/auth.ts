@@ -14,9 +14,13 @@ import { linkEmployeeToUser } from './services/directory'
 
 const FEISHU = 'feishu'
 
-/** Feishu may not return an email; better-auth requires one, so synthesize a stable placeholder. */
+/**
+ * better-auth requires an email, but identity is the Feishu open_id. A Feishu user can type any
+ * personal email into their profile, so a real address must never decide whose account this is:
+ * use a unique placeholder derived from open_id (the app never sends email).
+ */
 function emailFor(info: FeishuUserInfo) {
-  return info.enterprise_email || info.email || `${info.open_id}@feishu.invalid`
+  return `${info.open_id}@feishu.invalid`
 }
 
 /** Upsert user + feishu account rows, link the employee, and return the better-auth user. */
@@ -104,6 +108,8 @@ export const auth = betterAuth({
   secret: env.authSecret,
   trustedOrigins: [env.appUrl, 'http://localhost:3000'],
   database: drizzleAdapter(db, { provider: 'pg', schema }),
+  // accounts are keyed by Feishu open_id only; never merge users because their emails match
+  account: { accountLinking: { enabled: false } },
   session: { expiresIn: 60 * 60 * 24 * 30, cookieCache: { enabled: true, maxAge: 300 } },
   advanced: {
     // Feishu's in-app webview loads the page cross-site in some contexts; SameSite=None needs HTTPS (tunnel).
