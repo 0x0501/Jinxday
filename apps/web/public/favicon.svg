@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="150 178 724 724" role="img" aria-labelledby="title desc">
+  <title id="title">Attendance app icon</title>
+  <desc id="desc">A blue and white calendar with a green checkmark, on a transparent background.</desc>
+  <g id="calendar">
+    <rect x="176" y="266" width="664" height="614" rx="120" fill="#FAFAFC"/>
+    <path d="M176 386a120 120 0 0 1 120-120h424a120 120 0 0 1 120 120v40H176Z" fill="#006BFB"/>
+    <g id="binding" fill="#C8DEFB">
+      <rect x="310" y="190" width="76" height="171" rx="38"/>
+      <rect x="630" y="190" width="76" height="171" rx="38"/>
+    </g>
+    <g id="date-tiles" fill="#A7CBFB">
+      <rect x="259" y="490" width="132" height="122" rx="30"/>
+      <rect x="442" y="490" width="132" height="122" rx="30"/>
+      <rect x="259" y="663" width="132" height="122" rx="30"/>
+      <rect x="442" y="663" width="132" height="122" rx="30"/>
+    </g>
+  </g>
+  <g id="attendance-confirmed">
+    <circle cx="690" cy="732" r="164" fill="#09BA75"/>
+    <path d="m621 732 50 50 97-97" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
