@@ -1,12 +1,12 @@
 # Jinx Day: production deployment. Fill in .env (see .env.example), then: docker compose up -d
+# Images come from ghcr.io; to build from source instead: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 # COMPOSE_PROFILES in .env picks how traffic reaches the app:
 #   caddy  – Caddy on ports 80/443 terminates TLS (certificates via Cloudflare DNS)
 #   tunnel – a Cloudflare Tunnel connector; no open ports, Cloudflare handles TLS
 name: jinxday
 
 x-app: &app
-  build: .
-  image: jinxday:latest
+  image: ${JINX_IMAGE:-ghcr.io/0x0501/jinx-day}:${JINX_TAG:-latest}
   restart: unless-stopped
   env_file: .env
   environment:
@@ -67,7 +67,7 @@ services:
 
   caddy:
     profiles: [caddy]
-    build: deploy/caddy
+    image: ${JINX_IMAGE:-ghcr.io/0x0501/jinx-day}-caddy:${JINX_TAG:-latest}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN}
