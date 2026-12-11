@@ -23,11 +23,14 @@ You need:
 - a Feishu custom app (set up in [Feishu app setup](#feishu-app-setup))
 
 Everything else (Postgres, migrations, the web app, the background worker, TLS) runs from one
-compose file.
+compose file, using prebuilt images from `ghcr.io/0x0501/jinx-day`. You don't need the source code,
+only two files:
 
 ```sh
-git clone <this repo> jinx-day && cd jinx-day
-cp .env.example .env    # fill it in (below)
+mkdir jinx-day && cd jinx-day
+curl -fsSLO https://raw.githubusercontent.com/0x0501/jinx-day/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/0x0501/jinx-day/main/.env.example -o .env
+# fill in .env (below), then:
 docker compose up -d
 ```
 
@@ -52,10 +55,18 @@ If the record is proxied, set Cloudflare SSL/TLS mode to **Full (strict)**.
 No open ports and no certificates on the server: Cloudflare terminates TLS and forwards requests
 through an outbound tunnel.
 
-1. Cloudflare dashboard → Zero Trust → Networks → Tunnels → **Create a tunnel** (Cloudflared).
-2. Copy the tunnel token (the long value after `--token` in the install command).
-3. Add a **public hostname** for your domain with service `http://web:3000`.
+1. Open the [Cloudflare dashboard](https://dash.cloudflare.com) → **Zero Trust** → **Networks** →
+   **Tunnels** → **Create a tunnel**. Choose **Cloudflared**, name it (e.g. `jinx-day`) and save.
+2. On the install page, pick any environment (e.g. **Docker**). The command shown ends with
+   `--token eyJ...`: that long `eyJ...` value is your `TUNNEL_TOKEN`. Copy it; you don't need to run
+   the command, the `cloudflared` service in the compose file does that.
+3. Next, under **Public Hostnames** (called **Published application routes** in newer
+   dashboards), add your hostname (e.g. `punch` + `example.com`) with service type **HTTP** and URL
+   `web:3000`. Cloudflare creates the DNS record for you.
 4. In `.env`: `COMPOSE_PROFILES=tunnel`, `DOMAIN`, `TUNNEL_TOKEN`.
+
+Lost the token? Open the tunnel in the dashboard → **Edit** (or **Configure**); the install command
+with the token is shown again. Anyone with the token can run your tunnel, so keep it secret.
 
 Running `cloudflared` yourself on the host instead? Leave `COMPOSE_PROFILES` empty and point the
 tunnel at `http://localhost:3000`. The web service listens on `127.0.0.1:3000` only (change it with
@@ -77,6 +88,7 @@ tunnel at `http://localhost:3000`. The web service listens on `127.0.0.1:3000` o
 | `FEISHU_ATTENDANCE_OPERATOR_ID`           | Only if API access is off in the attendance console      |
 | `ADMIN_FEISHU_USER_IDS`                   | Comma-separated Feishu `user_id`s that are always admins |
 | `TZ_COMPANY`                              | Time zone for schedules, default `Asia/Shanghai`         |
+| `JINX_TAG`                                | Image version to run, default `latest`                   |
 
 The app refuses to start without a real `BETTER_AUTH_SECRET`, and the Feishu webhook rejects every
 request until `FEISHU_VERIFICATION_TOKEN` is set.
@@ -123,9 +135,13 @@ The admin console's **Feishu sync** page shows the same checklist with copyable 
 
 ```sh
 docker compose logs -f web worker                     # logs
-git pull && docker compose up -d --build              # update (migrations run automatically)
+docker compose pull && docker compose up -d          # update (migrations run automatically)
 docker compose exec postgres pg_dump -U jinx jinx_day > backup.sql   # back up
 ```
+
+Pin a release with `JINX_TAG` in `.env` (e.g. `1.2.0`) instead of `latest`. To build the images
+from a checkout instead of pulling them:
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 Data lives in the `pgdata` volume. The worker runs scheduled tasks on start and every 15 minutes:
 filling each rule's horizon, expiring past swap requests and deleting finished jobs older than
@@ -161,3 +177,7 @@ packages/db       Drizzle schema, migrations, seed
 packages/feishu   Feishu API client: auth, contacts, attendance, bot cards, webhook
 deploy/caddy      Caddy image with the Cloudflare DNS module
 ```
+
+Pushes to `main` publish `ghcr.io/0x0501/jinx-day` and `ghcr.io/0x0501/jinx-day-caddy` (`latest`
+and the commit SHA, for amd64 and arm64); tags like `v1.2.0` also publish `1.2.0` and `1.2`. See
+`.github/workflows/docker.yml`.
