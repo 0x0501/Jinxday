@@ -68,6 +68,8 @@ function MePage() {
     queryKey: ['me', 'calendar', grid.from, grid.to],
     queryFn: () => getMyCalendar({ data: { from: grid.from, to: grid.to } }),
     placeholderData: (prev) => prev,
+    // a pending request is decided in Feishu: keep checking until it is
+    refetchInterval: (q) => (q.state.data?.pendingRest.length ? 5_000 : false),
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['me'] })
   const [swapDialog, setSwapDialog] = useState<SwapDialogState | null>(null)

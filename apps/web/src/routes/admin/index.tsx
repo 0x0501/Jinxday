@@ -143,6 +143,8 @@ function AdminBoard() {
         },
       }),
     placeholderData: (p) => p,
+    // a pending Free Day is decided in Feishu: keep checking until it is
+    refetchInterval: (q) => (q.state.data?.pendingFreeDays.length ? 5_000 : false),
   })
   const data = q.data
   const editsCount = Object.keys(b.edits).length
