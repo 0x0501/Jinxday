@@ -33,6 +33,15 @@ export const swapStatus = pgEnum('swap_status', [
   'expired',
   'failed',
 ])
+export const approvalKind = pgEnum('approval_kind', ['rest', 'swap', 'free_day'])
+export const approvalStatus = pgEnum('approval_status', [
+  'pending',
+  'approved',
+  'rejected',
+  'canceled',
+  'expired',
+  'failed',
+])
 export const jobStatus = pgEnum('job_status', ['pending', 'running', 'done', 'failed'])
 
 /** Attendance policy ↔ Feishu attendance group. */
@@ -192,6 +201,43 @@ export const freeDays = pgTable(
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('free_days_policy_date_uq').on(t.policyId, t.date)],
+)
+
+/**
+ * A request sent through a Feishu approval workflow. Rest and Free Day requests change the
+ * schedule only once approved; swap records are notifications for an already-applied swap.
+ */
+export const approvalRequests = pgTable(
+  'approval_requests',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    kind: approvalKind().notNull(),
+    status: approvalStatus().notNull().default('pending'),
+    /** Who submits it in Feishu: the employee (rest, swap) or the admin (Free Day). */
+    employeeId: uuid()
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    date: date({ mode: 'string' }).notNull(),
+    /** Free Day: the rule whose members get the day. */
+    policyId: uuid().references(() => policies.id, { onDelete: 'cascade' }),
+    swapId: uuid().references(() => swapRequests.id, { onDelete: 'cascade' }),
+    reason: text(),
+    /** Definition used, kept so a later settings change doesn't affect requests in flight. */
+    approvalCode: text().notNull(),
+    instanceCode: text().unique(),
+    failureReason: text(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    decidedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index('approval_requests_status_idx').on(t.status),
+    uniqueIndex('approval_requests_rest_pending_uq')
+      .on(t.employeeId, t.date)
+      .where(sql`kind = 'rest' and status = 'pending'`),
+    uniqueIndex('approval_requests_free_day_pending_uq')
+      .on(t.policyId, t.date)
+      .where(sql`kind = 'free_day' and status = 'pending'`),
+  ],
 )
 
 /** Manual 排班调休 adjustments (days). */

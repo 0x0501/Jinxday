@@ -10,7 +10,7 @@ import { db, departments, employees, policies, scheduleDays, sqlClient } from '.
 if (process.env.NODE_ENV === 'production') throw new Error('refusing to seed in production')
 
 await db.execute(
-  sql`truncate schedule_events, schedule_days, swap_requests, free_days, ledger_adjustments, jobs, employees, departments, policies restart identity cascade`,
+  sql`truncate approval_requests, settings, schedule_events, schedule_days, swap_requests, free_days, ledger_adjustments, jobs, employees, departments, policies restart identity cascade`,
 )
 
 const [flex] = await db
