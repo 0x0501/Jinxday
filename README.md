@@ -130,6 +130,33 @@ then, with `https://<DOMAIN>` as your address:
 
 The admin console's **Feishu sync** page shows the same checklist with copyable URLs.
 
+### Feishu approval (optional)
+
+Jinx Day can send requests through workflows in Feishu Approval (审批) instead of applying
+them right away:
+
+| Action       | With approval                                                                          |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Take a break | The day stays a workday until the request is approved                                  |
+| Free Day     | Nobody gets the day off until it is approved; the admin is the submitter               |
+| Swap         | Applied as soon as both people agree, then filed as a notice that passes automatically |
+
+1. In the Feishu approval admin (审批管理后台), create a workflow for each action you want. Use
+   only **date**, **date range** and **text** fields in the form; Jinx Day fills them in.
+   - Take a break and Free Day: approvers as you like. Turn on 允许撤销审批中的申请 so employees
+     can withdraw.
+   - Swap: set the approval step to pass automatically (自动通过) and add the officers as CC.
+2. Copy each workflow's code from its address (`definitionCode=…`).
+3. In the developer console: add the `approval:approval` scope, and under 事件配置 add the event
+   审批实例状态变更 (`approval_instance`) with request URL `https://<DOMAIN>/api/feishu/webhook`.
+   Publish a new version.
+4. In Jinx Day: **Feishu sync → Feishu approval**, tick **Use Feishu approval**, paste the codes and
+   save. Each code is checked against Feishu before it's saved.
+
+Results arrive through the event right away; the worker also checks pending requests every five
+minutes in case an event is missed. A request approved after its date has passed changes nothing,
+and an approval revoked later (撤销) undoes the change.
+
 ### First run
 
 1. Open Jinx Day from the Feishu workbench and sign in. Your account must be in
