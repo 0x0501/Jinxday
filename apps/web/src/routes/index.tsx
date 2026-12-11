@@ -2,8 +2,8 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowRight, Plus } from 'lucide-react'
 import { useEffect } from 'react'
 import { DemoBoard } from '#/components/landing/demo-board'
-import { AdminBoardFragment, Chip, SwapCardFragment } from '#/components/landing/fragments'
-import { Logo, LogoMark } from '#/components/logo'
+import { AdminBoardFragment, SwapCardFragment } from '#/components/landing/fragments'
+import { Logo } from '#/components/logo'
 import { PrefsButtons } from '#/components/prefs'
 import { Button } from '#/components/ui/button'
 import { getSessionInfo } from '#/fns/me'
@@ -207,27 +207,29 @@ function Landing() {
           </div>
         </section>
 
-        {/* Features as one statement */}
+        {/* What else it tracks: name + one sentence each */}
         <section className="mx-auto max-w-[1200px] px-6 py-28 lg:py-40">
           <h2 className="text-[clamp(32px,4vw,52px)] leading-[1.04] font-semibold tracking-[-0.035em]">
             {m.features_heading()}
           </h2>
-          <div
-            data-enter
-            className="mt-10 max-w-[1000px] space-y-3 text-[clamp(20px,2.6vw,32px)] leading-[1.32] font-medium tracking-[-0.02em]"
-          >
-            <p>
-              {m.features_p1()}
-              <Chip kind="owed" /> {m.features_p1b()} {m.features_p2()}
-              <Chip kind="ot" /> {m.features_p2b()}
-            </p>
-            <p className="text-foreground/55">
-              {m.features_p3()}
-              <Chip kind="free" /> {m.features_p3b()} {m.features_p4()}
-              <Chip kind="bot" /> {m.features_p4b()}
-            </p>
-          </div>
-          <p data-enter className="mt-10 max-w-[40rem] text-base text-muted-foreground">
+          <dl className="mt-14 grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-12 sm:grid-cols-2">
+            {(
+              [
+                [m.features_1_t, m.features_1],
+                [m.features_2_t, m.features_2],
+                [m.features_3_t, m.features_3],
+                [m.features_4_t, m.features_4],
+              ] as const
+            ).map(([t, d], i) => (
+              <div key={i} data-enter>
+                <dt className="text-2xl font-semibold tracking-[-0.02em]">{t()}</dt>
+                <dd className="mt-3 max-w-[30rem] text-lg leading-relaxed text-foreground">
+                  {d()}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p data-enter className="mt-14 max-w-[40rem] text-base text-muted-foreground">
             {m.features_note()}
           </p>
         </section>
@@ -276,7 +278,7 @@ function Landing() {
           </div>
         </section>
 
-        {/* CTA: the first step, already open */}
+        {/* CTA: how employees get in, and how a company runs it */}
         <section className="bg-brand text-brand-foreground">
           <div className="mx-auto grid max-w-[1200px] grid-cols-[minmax(0,1fr)] gap-12 px-6 py-24 lg:grid-cols-2 lg:items-center lg:py-32">
             <div>
@@ -285,40 +287,35 @@ function Landing() {
               </h2>
               <p
                 data-enter
-                className="mt-6 max-w-[30rem] text-lg leading-relaxed text-brand-foreground/85"
+                className="mt-6 max-w-[30rem] text-lg leading-relaxed text-brand-foreground/90"
               >
                 {m.cta_sub()}
               </p>
-            </div>
-            <div
-              data-enter
-              data-ui
-              className="justify-self-center rounded-xl bg-card p-6 text-card-foreground shadow-2xl shadow-black/20 lg:justify-self-end"
-            >
-              <div className="w-[min(380px,78vw)]">
-                <div className="flex items-center gap-2.5">
-                  <LogoMark className="size-7" />
-                  <div className="text-base font-semibold">{m.cta_dialog_title()}</div>
-                </div>
-                <dl className="mt-5 space-y-3 text-sm">
-                  <div className="flex items-center justify-between gap-4 rounded-lg bg-muted px-3 py-2.5">
-                    <dt className="text-muted-foreground">{m.cta_region()}</dt>
-                    <dd className="font-medium">{m.cta_region_feishu()}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4 rounded-lg bg-muted px-3 py-2.5">
-                    <dt className="text-muted-foreground">{m.cta_app_id()}</dt>
-                    <dd className="tnum font-medium">cli_a7f3…</dd>
-                  </div>
-                </dl>
-                <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
-                  {m.cta_after()}
-                </p>
-                <Button asChild className="mt-5 h-10 w-full rounded-full">
+              <div data-enter className="mt-8">
+                <Button
+                  asChild
+                  size="lg"
+                  variant="secondary"
+                  className="h-11 rounded-full px-6 text-[15px]"
+                >
                   <Link to={app ?? '/login'}>
                     {app ? m.open_app() : m.sign_in_feishu()} <ArrowRight />
                   </Link>
                 </Button>
               </div>
+            </div>
+            <div
+              data-enter
+              className="w-full max-w-[440px] justify-self-center rounded-xl bg-card p-6 text-card-foreground lg:justify-self-end"
+            >
+              <h3 className="text-base font-semibold">{m.cta_host_title()}</h3>
+              <p className="mt-2 text-sm leading-relaxed">{m.cta_host_body()}</p>
+              <pre className="mt-4 overflow-x-auto rounded-lg bg-muted px-4 py-3 text-[13px]">
+                <code>cp .env.example .env{'\n'}docker compose up -d</code>
+              </pre>
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                {m.cta_host_after()}
+              </p>
             </div>
           </div>
         </section>

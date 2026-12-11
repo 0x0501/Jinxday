@@ -1,4 +1,4 @@
-import { Bot, CalendarClock, Clock, Gift, RotateCcw, Users } from 'lucide-react'
+import { Gift, RotateCcw, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '#/components/ui/button'
 import { LogoMark } from '#/components/logo'
@@ -190,27 +190,6 @@ export function AdminBoardFragment() {
 }
 
 /** Inline "picture words" for the features statement. */
-export function Chip({ kind }: { kind: 'owed' | 'ot' | 'free' | 'bot' }) {
-  const map = {
-    owed: { icon: CalendarClock, text: m.features_chip_owed(), cls: 'bg-rest text-rest-ink' },
-    ot: { icon: Clock, text: m.features_chip_ot(), cls: 'bg-muted text-foreground' },
-    free: { icon: Gift, text: m.features_chip_free(), cls: 'bg-free text-free-ink' },
-    bot: { icon: Bot, text: m.features_chip_bot(), cls: 'bg-brand/12 text-brand' },
-  }[kind]
-  return (
-    <span
-      data-ui
-      className={cn(
-        'mx-[0.12em] inline-flex h-[1.05em] translate-y-[0.1em] items-center gap-[0.18em] rounded-[0.22em] px-[0.3em] align-baseline text-[0.62em] font-medium',
-        map.cls,
-      )}
-    >
-      <map.icon className="size-[0.95em]" />
-      {map.text}
-    </span>
-  )
-}
-
 /** Render the bot's **bold** markdown subset. */
 function rich(text: string) {
   return text.split('**').map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))
