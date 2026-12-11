@@ -244,3 +244,8 @@
     transform: translateY(0);
   }
 }
+
+/* the stylesheet has arrived: drop the inline loading screen (see bootCss in __root.tsx) */
+#boot {
+  display: none;
+}

@@ -39,15 +39,41 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: NotFound,
 })
 
+/**
+ * Inline so it works before the stylesheet arrives (slow networks, the dev server through a
+ * tunnel). Paints the theme's background, shows a loading screen until styles.css applies (it
+ * contains `#boot{display:none}`), and a thin progress bar at the top until the page is
+ * interactive. Both stay hidden on fast loads: they only fade in after 300ms.
+ */
+const bootCss = `
+html{background:#fff;color:#0a0a0a}
+html.dark{background:#0a0a0a;color:#fafafa}
+#boot{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#fff;font:500 15px/1.4 system-ui,-apple-system,sans-serif;opacity:0;animation:jd-in .2s ease-out .3s forwards}
+html.dark #boot{background:#0a0a0a}
+#boot svg{width:48px;height:48px}
+#boot .jd-track{position:relative;width:120px;height:3px;overflow:hidden;border-radius:3px;background:rgba(127,127,127,.2)}
+#boot .jd-track::after,html:not([data-hydrated]) body::before{content:"";position:absolute;inset:0 auto 0 0;width:40%;border-radius:3px;background:#006bfb;animation:jd-slide 1.1s ease-in-out infinite}
+html:not([data-hydrated]) body::before{position:fixed;top:0;height:2px;z-index:2147483647;opacity:0;animation:jd-in .2s ease-out .3s forwards,jd-slide 1.1s ease-in-out infinite}
+html[data-hydrated] #boot{display:none}
+@keyframes jd-in{to{opacity:1}}
+@keyframes jd-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+@media (prefers-reduced-motion:reduce){#boot .jd-track::after,html:not([data-hydrated]) body::before{animation:jd-in .2s ease-out .3s forwards;width:100%;transform:none}}
+`
+
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html lang={getLocale() === 'zh' ? 'zh-CN' : 'en'} suppressHydrationWarning>
       <head>
         {/* applies the saved theme before first paint, then removes itself */}
         <ScriptOnce>{themeBootScript}</ScriptOnce>
+        <style dangerouslySetInnerHTML={{ __html: bootCss }} />
         <HeadContent />
       </head>
       <body>
+        <div id="boot" aria-hidden>
+          <LogoMark />
+          <div className="jd-track" />
+        </div>
         <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
         <Toaster position="top-center" />
         <Hydrated />

@@ -4,7 +4,14 @@ import { cn } from '#/lib/utils'
 export function LogoMark({ className }: { className?: string }) {
   // new-icon.svg, with the viewBox cropped to the artwork so it reads at 16–24px
   return (
-    <svg viewBox="150 178 724 724" aria-hidden className={cn('size-6 shrink-0', className)}>
+    // width/height keep it icon-sized even before the stylesheet has loaded (slow networks)
+    <svg
+      viewBox="150 178 724 724"
+      width="24"
+      height="24"
+      aria-hidden
+      className={cn('size-6 shrink-0', className)}
+    >
       <rect x="176" y="266" width="664" height="614" rx="120" fill="#FAFAFC" />
       <path d="M176 386a120 120 0 0 1 120-120h424a120 120 0 0 1 120 120v40H176Z" fill="#006BFB" />
       <g fill="#C8DEFB">
