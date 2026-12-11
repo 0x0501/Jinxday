@@ -245,7 +245,12 @@
   }
 }
 
-/* the stylesheet has arrived: drop the inline loading screen (see bootCss in __root.tsx) */
-#boot {
+/* the stylesheet has arrived: swap the inline loading screen for the top progress bar, which
+   shows until the page is interactive (see bootCss in __root.tsx) */
+/* one notch more specific than the inline rules: React hoists this stylesheet above them */
+html #boot {
   display: none;
+}
+html:root:not([data-hydrated]) body::before {
+  display: block;
 }
