@@ -23,6 +23,7 @@ import {
 } from '#/components/ui/select'
 import { addLedgerAdjustmentFn, listPeopleFn, listSettings, updateEmployeeFn } from '#/fns/admin'
 import { PageHeader } from '#/components/app-shell'
+import { LogoLoader } from '#/components/logo'
 import { daysText, errorText } from '#/lib/i18n'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -95,8 +96,8 @@ function PeoplePage() {
           <tbody className="divide-y">
             {people.isLoading && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                  <Loader2 className="mx-auto size-4 animate-spin" />
+                <td colSpan={8}>
+                  <LogoLoader className="py-12" />
                 </td>
               </tr>
             )}

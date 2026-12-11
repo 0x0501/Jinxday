@@ -47,3 +47,22 @@ export function Logo({ className, mark }: { className?: string; mark?: string })
     </span>
   )
 }
+
+/** In-page loading state: the logo over a sliding bar, matching the boot screen. */
+export function LogoLoader({ className }: { className?: string }) {
+  return (
+    <div
+      role="status"
+      aria-label="Loading"
+      className={cn(
+        'flex flex-col items-center justify-center gap-4 py-24 opacity-0 [animation:fade-in_.2s_ease-out_.3s_forwards]',
+        className,
+      )}
+    >
+      <LogoMark className="size-10" />
+      <div className="relative h-[3px] w-24 overflow-hidden rounded-full bg-muted-foreground/20">
+        <div className="absolute inset-y-0 left-0 w-2/5 rounded-full bg-[#006bfb] [animation:jd-slide_1.1s_ease-in-out_infinite] motion-reduce:w-full motion-reduce:animate-none" />
+      </div>
+    </div>
+  )
+}
