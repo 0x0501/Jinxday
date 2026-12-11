@@ -1,5 +1,5 @@
 import { db } from '@jinx/db'
-import { pendingInstanceCodes } from '../services/approval'
+import { expireStaleApprovals, pendingInstanceCodes } from '../services/approval'
 import { enqueue } from '../services/jobs'
 import { expireStaleSwaps, generateHorizon } from '../services/schedule'
 import { pruneJobs, tick } from './process'
@@ -15,10 +15,11 @@ let stopping = false
 async function housekeeping() {
   const created = await generateHorizon()
   const expired = await expireStaleSwaps()
+  const expiredApprovals = await expireStaleApprovals()
   const pruned = await pruneJobs()
-  if (created || expired || pruned)
+  if (created || expired || expiredApprovals || pruned)
     console.log(
-      `[worker] housekeeping: generated ${created} cells, expired ${expired} swaps, pruned ${pruned} old jobs`,
+      `[worker] housekeeping: generated ${created} cells, expired ${expired} swaps and ${expiredApprovals} approvals, pruned ${pruned} old jobs`,
     )
 }
 

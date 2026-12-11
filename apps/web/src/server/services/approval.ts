@@ -1,7 +1,7 @@
 import type { DayStatus, ISODate } from '@jinx/core'
 import { approvalRequests, db, settings, type DbOrTx, type Tx } from '@jinx/db'
 import type { InstanceStatus } from '@jinx/feishu'
-import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm'
 import { enqueue } from './jobs'
 import { applyApproved, dateLabel, today } from './schedule'
 
@@ -169,11 +169,42 @@ export async function applyInstanceStatus(instanceCode: string, status: Instance
   })
 }
 
-/** Requests waiting on Feishu, for the polling fallback. */
+/** Requests waiting on Feishu, for the polling fallback. Past dates are expired instead. */
 export async function pendingInstanceCodes() {
   const rows = await db
     .select({ code: approvalRequests.instanceCode })
     .from(approvalRequests)
-    .where(and(eq(approvalRequests.status, 'pending'), isNotNull(approvalRequests.instanceCode)))
+    .where(
+      and(
+        eq(approvalRequests.status, 'pending'),
+        isNotNull(approvalRequests.instanceCode),
+        gte(approvalRequests.date, today()),
+      ),
+    )
   return rows.map((r) => r.code!)
+}
+
+/**
+ * Close requests still pending after their date: approving them now would change nothing.
+ * Their Feishu requests are withdrawn so approvers aren't left with stale items.
+ */
+export async function expireStaleApprovals() {
+  return db.transaction(async (tx) => {
+    const stale = await tx
+      .update(approvalRequests)
+      .set({ status: 'expired', decidedAt: new Date() })
+      .where(and(eq(approvalRequests.status, 'pending'), lt(approvalRequests.date, today())))
+      .returning()
+    for (const req of stale) {
+      if (req.instanceCode) await enqueue(tx, 'approval.cancel', { requestId: req.id })
+      if (req.kind !== 'swap')
+        await enqueue(tx, 'notify.text', {
+          employeeId: req.employeeId,
+          title: `${dateLabel(req.date)} ${KIND_ZH[req.kind]}已过期`,
+          content: '这一天之前没有完成审批，申请已关闭，排班未作改动。',
+          template: 'grey',
+        })
+    }
+    return stale.length
+  })
 }

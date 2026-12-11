@@ -21,6 +21,7 @@ import {
 } from '@jinx/feishu'
 import { and, eq, inArray, lt, sql } from 'drizzle-orm'
 import { appLink, env } from '../env'
+import { enqueue } from '../services/jobs'
 import { applyInstanceStatus } from '../services/approval'
 import { feishu, feishuEnabled } from '../services/feishu'
 import type { JobKind, JobPayloads } from '../services/jobs'
@@ -282,7 +283,9 @@ async function failApproval(req: typeof approvalRequests.$inferSelect, why: stri
         emp.feishuUserId,
         textCard(
           `${dateLabel(req.date)} 的申请未能提交审批`,
-          `${why}\n\n这一天的排班没有改动，请联系管理员。`,
+          req.kind === 'free_day'
+            ? `${why}\n\n福利假没有生效，请检查飞书审批设置。`
+            : `${why}\n\n这一天的排班没有改动，请联系管理员。`,
           appLink('/me'),
           'red',
         ),
@@ -336,7 +339,14 @@ async function approvalSubmit(job: JobRow) {
       form: built.form,
       uuid: req.id,
     })
-    await db.update(approvalRequests).set({ instanceCode }).where(eq(approvalRequests.id, req.id))
+    const [saved] = await db
+      .update(approvalRequests)
+      .set({ instanceCode })
+      .where(eq(approvalRequests.id, req.id))
+      .returning()
+    // withdrawn while the instance was being created: withdraw the new instance too
+    if (saved && saved.status !== 'pending')
+      await enqueue(db, 'approval.cancel', { requestId: req.id })
     log('approval submitted', req.kind, req.id, instanceCode)
     await done([job.id])
   } catch (e) {
