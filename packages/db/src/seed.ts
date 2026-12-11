@@ -1,6 +1,6 @@
 /**
  * Dev seed: two policies, two departments, a handful of employees, 4 weeks of generated workdays,
- * and the spec scenario — in 技术部 (min 2 on duty) C and D already rest on Friday, leaving A and B.
+ * and the spec scenario — in 市场部 (min 2 on duty) C and D already rest on Friday, leaving A and B.
  * Safe to re-run: wipes app tables first. Never run against production.
  */
 import { addDays, eachDate, todayIn, weekStart } from '@jinx/core'
@@ -29,7 +29,7 @@ const [fixed] = await db
   .returning()
 
 await db.insert(departments).values([
-  { id: 'od-dev-tech', name: '技术部', minOnDuty: 2 },
+  { id: 'od-dev-tech', name: '市场部', minOnDuty: 2 },
   { id: 'od-dev-ops', name: '运营部', minOnDuty: 1 },
 ])
 

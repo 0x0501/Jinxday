@@ -9,9 +9,9 @@ test('landing renders, demo board books and blocks days', async ({ page }) => {
   await expectNoHorizontalOverflow(page)
 
   const board = page.locator('[aria-live="polite"]').first()
-  // Friday leaves Engineering at its minimum → blocked, swap offered
+  // Friday leaves Marketing at its minimum → blocked, swap offered
   await page.getByRole('button', { name: /^Fri, .* · Take a break$/ }).click()
-  await expect(board).toContainText('would leave Engineering')
+  await expect(board).toContainText('would leave Marketing')
   await board
     .getByRole('button', { name: /^Swap with / })
     .first()

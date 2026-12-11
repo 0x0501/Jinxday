@@ -96,13 +96,13 @@ test('rules: edit opens a dialog prefilled with the rule', async ({ page }) => {
 
 test('rules: minimum on duty saves, with a different number on Saturdays', async ({ page }) => {
   await go(page, '/admin/settings')
-  await page.getByRole('button', { name: 'Edit 技术部' }).locator('visible=true').click()
+  await page.getByRole('button', { name: 'Edit 市场部' }).locator('visible=true').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Every day').fill('3')
   await dialog.getByRole('checkbox', { name: 'Different on some days' }).click()
   await dialog.getByRole('spinbutton', { name: 'Sat' }).fill('1')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('技术部: minimum 3 on duty')).toBeVisible()
+  await expect(page.getByText('市场部: minimum 3 on duty')).toBeVisible()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Sat 1').locator('visible=true')).toBeVisible()
 })

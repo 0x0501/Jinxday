@@ -75,8 +75,8 @@ test('headcount turns red when a staged change drops below minimum', async ({ pa
   const b = cell(page, 'B 小白', friday)
   await b.click()
   await page.getByRole('menuitem', { name: 'Set to rest' }).click()
-  // 技术部 row: Friday column is now 1 on duty, minimum 2
-  const deptRow = page.locator('tbody tr', { hasText: '技术部' }).first()
+  // 市场部 row: Friday column is now 1 on duty, minimum 2
+  const deptRow = page.locator('tbody tr', { hasText: '市场部' }).first()
   const idx = await page
     .locator('thead th')
     .evaluateAll(
