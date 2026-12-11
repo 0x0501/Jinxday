@@ -9,7 +9,7 @@
     "dev": "bun --bun vite dev --port 3000 --host",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "bun --bun vite preview --port 3000 --strictPort --host",
+    "start": "bun server.prod.ts",
     "typecheck": "bun run i18n && tsc --noEmit",
     "worker": "bun run src/server/worker/main.ts",
     "dev:all": "bun run --parallel dev worker",

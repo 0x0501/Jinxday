@@ -3,6 +3,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
+    "server.prod.ts",
     "paraglide.options.ts",
     "scripts-i18n.ts",
     "e2e/**/*.ts",

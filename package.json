@@ -15,7 +15,7 @@
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "db:up": "docker compose up -d postgres",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d postgres",
     "db:generate": "bun --filter @jinx/db generate",
     "db:migrate": "bun --filter @jinx/db migrate",
     "db:seed": "bun --filter @jinx/db seed",
