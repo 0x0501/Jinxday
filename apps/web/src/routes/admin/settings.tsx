@@ -315,7 +315,6 @@ function PolicyForm({
         <Input
           value={v.name}
           required
-          autoFocus={!policy}
           onChange={(e) => setV({ ...v, name: e.target.value })}
           placeholder={m.rules_name_ph()}
         />
