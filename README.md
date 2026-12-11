@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/0x0501/jinx-day/main/.env.example -
 docker compose up -d
 ```
 
-Pick how traffic reaches Jinx Day with `COMPOSE_PROFILES` in `.env`.
+Pick how traffic reaches Jinx Day: Caddy on the server, or a Cloudflare Worker in front of a tunnel.
 
 ### Option A: Caddy (`COMPOSE_PROFILES=caddy`)
 
@@ -50,36 +50,46 @@ and proxies to Jinx Day.
 
 If the record is proxied, set Cloudflare SSL/TLS mode to **Full (strict)**.
 
-### Option B: Cloudflare Tunnel (`COMPOSE_PROFILES=tunnel`)
+### Option B: Cloudflare Worker + your own tunnel (`COMPOSE_PROFILES` empty)
 
-No open ports and no certificates on the server: Cloudflare terminates TLS and forwards requests
-through an outbound tunnel.
+No open ports and no certificates on the server. Requests go:
 
-1. Open the [Cloudflare dashboard](https://dash.cloudflare.com) → **Zero Trust** → **Networks** →
-   **Tunnels** → **Create a tunnel**. Choose **Cloudflared**, name it (e.g. `jinx-day`) and save.
-2. On the install page, pick any environment (e.g. **Docker**). The command shown ends with
-   `--token eyJ...`: that long `eyJ...` value is your `TUNNEL_TOKEN`. Copy it; you don't need to run
-   the command, the `cloudflared` service in the compose file does that.
-3. Next, under **Public Hostnames** (called **Published application routes** in newer
-   dashboards), add your hostname (e.g. `punch` + `example.com`) with service type **HTTP** and URL
-   `web:3000`. Cloudflare creates the DNS record for you.
-4. In `.env`: `COMPOSE_PROFILES=tunnel`, `DOMAIN`, `TUNNEL_TOKEN`.
+```text
+user → Cloudflare Worker (apps/edge) → Workers VPC → cloudflared on your server → Jinx Day
+```
 
-Lost the token? Open the tunnel in the dashboard → **Edit** (or **Configure**); the install command
-with the token is shown again. Anyone with the token can run your tunnel, so keep it secret.
+The compose file doesn't run `cloudflared`; you install it on the server yourself.
 
-Running `cloudflared` yourself on the host instead? Leave `COMPOSE_PROFILES` empty and point the
-tunnel at `http://localhost:3000`. The web service listens on `127.0.0.1:3000` only (change it with
-`WEB_PORT`).
+1. **Start Jinx Day** with `COMPOSE_PROFILES=` (empty) and `DOMAIN` set to the hostname the Worker
+   will serve. The app listens on `127.0.0.1:3000` (change it with `WEB_PORT`).
+2. **Create a tunnel**: Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels** →
+   **Create a tunnel** → **Cloudflared**. Follow the install command it shows for your server's OS,
+   so `cloudflared` runs on the host as a service. No public hostname is needed.
+3. **Create a VPC service**: Cloudflare dashboard → **Workers VPC** → **Services** → **Create**.
+   Pick the tunnel from step 2, host `localhost`, type **HTTP**, HTTP port `3000`. Copy the
+   **Service ID**.
+4. **Deploy the Worker** from a checkout of this repo:
+
+   ```sh
+   bun install
+   cd apps/edge
+   # in wrangler.jsonc: paste the Service ID, and set the route pattern to your hostname
+   bunx wrangler login
+   bun run deploy
+   ```
+
+   The route uses a Workers custom domain, so Cloudflare creates the DNS record and certificate.
+
+The Worker forwards each request unchanged, so Jinx Day sees your public hostname. If the tunnel is
+down, visitors get a short 502 page.
 
 ### `.env`
 
 | Variable                                  |                                                          |
 | ----------------------------------------- | -------------------------------------------------------- |
-| `COMPOSE_PROFILES`                        | `caddy` or `tunnel`                                      |
+| `COMPOSE_PROFILES`                        | `caddy`, or empty for Option B                           |
 | `DOMAIN`                                  | Public hostname, e.g. `punch.example.com`                |
 | `CLOUDFLARE_API_TOKEN`                    | Option A only                                            |
-| `TUNNEL_TOKEN`                            | Option B only                                            |
 | `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` | Random secrets: `openssl rand -base64 32`                |
 | `FEISHU_APP_ID`, `FEISHU_APP_SECRET`      | Feishu app → 凭证与基础信息                              |
 | `FEISHU_VERIFICATION_TOKEN`               | Feishu app → 事件与回调 → 加密策略. Required             |
@@ -175,6 +185,7 @@ apps/web          TanStack Start app: routes, server functions, worker
 packages/core     Scheduling rules: rest quotas, ledger, staffing, swaps
 packages/db       Drizzle schema, migrations, seed
 packages/feishu   Feishu API client: auth, contacts, attendance, bot cards, webhook
+apps/edge         Cloudflare Worker that forwards to the server through Workers VPC
 deploy/caddy      Caddy image with the Cloudflare DNS module
 ```
 

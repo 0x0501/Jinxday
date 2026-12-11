@@ -1,8 +1,9 @@
 # Jinx Day: production deployment. Fill in .env (see .env.example), then: docker compose up -d
 # Images come from ghcr.io; to build from source instead: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
-# COMPOSE_PROFILES in .env picks how traffic reaches the app:
-#   caddy  – Caddy on ports 80/443 terminates TLS (certificates via Cloudflare DNS)
-#   tunnel – a Cloudflare Tunnel connector; no open ports, Cloudflare handles TLS
+# How traffic reaches the app:
+#   COMPOSE_PROFILES=caddy – Caddy on ports 80/443 terminates TLS (certificates via Cloudflare DNS)
+#   COMPOSE_PROFILES empty – your own cloudflared on this host serves 127.0.0.1:3000 to the
+#                            Cloudflare Worker in apps/edge (see README)
 name: jinxday
 
 x-app: &app
@@ -44,7 +45,7 @@ services:
   web:
     <<: *app
     command: ['bun', 'apps/web/server.prod.ts']
-    # reachable from this machine only (for a cloudflared you run yourself, or debugging)
+    # reachable from this machine only: for your own cloudflared, or debugging
     ports:
       - 127.0.0.1:${WEB_PORT:-3000}:3000
     healthcheck:
@@ -79,17 +80,6 @@ services:
     volumes:
       - caddy_data:/data
       - caddy_config:/config
-    depends_on:
-      web:
-        condition: service_healthy
-
-  cloudflared:
-    profiles: [tunnel]
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: ['tunnel', '--no-autoupdate', 'run']
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     depends_on:
       web:
         condition: service_healthy
