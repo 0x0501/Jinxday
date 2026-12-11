@@ -2,10 +2,19 @@ import { getLocale } from '#/paraglide/runtime'
 import { cn } from '#/lib/utils'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus } from 'lucide-react'
+import { Loader2, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '#/components/ui/dialog'
 import { Input } from '#/components/ui/input'
 import { Label } from '#/components/ui/label'
 import {
@@ -32,6 +41,8 @@ const WD_SHORT = [m.wd_1, m.wd_2, m.wd_3, m.wd_4, m.wd_5, m.wd_6, m.wd_7]
 type Settings = Awaited<ReturnType<typeof listSettings>>
 type Policy = Settings['policies'][number]
 
+type Discovery = Awaited<ReturnType<typeof feishuDiscoveryFn>>
+
 function SettingsPage() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => listSettings() })
   const discovery = useQuery({
@@ -39,50 +50,210 @@ function SettingsPage() {
     queryFn: () => feishuDiscoveryFn(),
     staleTime: 5 * 60_000,
   })
-  const [adding, setAdding] = useState(false)
+  // null: closed; 'new': create; otherwise the rule being edited
+  const [editing, setEditing] = useState<Policy | 'new' | null>(null)
   if (!q.data)
     return <Loader2 className="mx-auto mt-10 size-5 animate-spin text-muted-foreground" />
   return (
-    <div>
-      <PageHeader title={m.rules_title()} />
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section className="space-y-3">
-          <div className="flex items-end gap-4">
-            <div>
-              <h2 className="text-base font-semibold">{m.rules_groups()}</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">{m.rules_groups_sub()}</p>
-            </div>
-            <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>
+    <div className="space-y-10">
+      <section className="space-y-3">
+        <PageHeader
+          title={m.rules_title()}
+          sub={m.rules_groups_sub()}
+          actions={
+            <Button size="sm" onClick={() => setEditing('new')}>
               <Plus /> {m.rules_new()}
             </Button>
-          </div>
-          {discovery.data && 'error' in discovery.data && discovery.data.error && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {m.rules_feishu_err({ error: discovery.data.error })}
+          }
+        />
+        {discovery.data && 'error' in discovery.data && discovery.data.error && (
+          <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {m.rules_feishu_err({ error: discovery.data.error })}
+          </p>
+        )}
+        <RulesTable policies={q.data.policies} discovery={discovery.data} onEdit={setEditing} />
+      </section>
+      <section className="max-w-2xl space-y-3">
+        <div>
+          <h2 className="text-base font-semibold">{m.rules_min_title()}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{m.rules_min_sub()}</p>
+        </div>
+        <div className="divide-y rounded-xl border bg-card">
+          {q.data.departments.map((d) => (
+            <DeptRow key={d.id} dept={d} />
+          ))}
+          {q.data.departments.length === 0 && (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+              {m.rules_no_depts()}
             </p>
           )}
-          {adding && <PolicyForm discovery={discovery.data} onDone={() => setAdding(false)} />}
-          {q.data.policies.map((p) => (
-            <PolicyForm key={p.id} policy={p} discovery={discovery.data} />
+        </div>
+      </section>
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+          // editing: don't drop the caret into (and select) the name; new rule: start typing
+          onOpenAutoFocus={(e) => {
+            if (editing === 'new') return
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement).focus()
+          }}
+        >
+          {editing !== null && (
+            <PolicyForm
+              key={editing === 'new' ? 'new' : editing.id}
+              policy={editing === 'new' ? undefined : editing}
+              discovery={discovery.data}
+              onDone={() => setEditing(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+/** Name for a linked Feishu id, from discovery; falls back to the raw id. */
+function feishuName(list: { id: string; name: string }[], id: string | null) {
+  if (!id) return null
+  return list.find((x) => x.id === id)?.name ?? id
+}
+
+function cycleText(p: Policy) {
+  return p.kind === 'flex_rest'
+    ? m.rules_cycle_opt({
+        work: cycleNum(7 - p.restDaysPerWeek),
+        rest: cycleNum(p.restDaysPerWeek),
+      })
+    : m.rules_fixed_cycle()
+}
+
+function daysText(p: Policy) {
+  if (p.kind !== 'flex_rest') return '—'
+  if (p.allowedRestWeekdays.length === 7) return m.rules_any_day()
+  return p.allowedRestWeekdays.map((d) => WD_SHORT[d - 1]!()).join(' ')
+}
+
+function RulesTable({
+  policies,
+  discovery,
+  onEdit,
+}: {
+  policies: Policy[]
+  discovery?: Discovery
+  onEdit: (p: Policy) => void
+}) {
+  const groups = (discovery?.groups ?? []).map((g) => ({ id: g.group_id, name: g.group_name }))
+  const shifts = (discovery?.shifts ?? []).map((s) => ({ id: s.shift_id, name: s.shift_name }))
+  if (policies.length === 0)
+    return (
+      <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+        {m.rules_empty()}
+      </p>
+    )
+  const kind = (p: Policy) => (
+    <Badge variant={p.kind === 'flex_rest' ? 'secondary' : 'outline'} className="font-normal">
+      {p.kind === 'flex_rest' ? m.rules_kind_flex() : m.rules_kind_fixed()}
+    </Badge>
+  )
+  const link = (p: Policy) => {
+    const g = feishuName(groups, p.feishuGroupId)
+    const sh = p.kind === 'flex_rest' ? feishuName(shifts, p.feishuShiftId) : null
+    if (!g) return <span className="text-warn">{m.rules_unbound()}</span>
+    return (
+      <>
+        <div>{g}</div>
+        {p.kind === 'flex_rest' && (
+          <div className="text-xs text-muted-foreground">
+            {sh ?? <span className="text-warn">{m.rules_unbound()}</span>}
+          </div>
+        )}
+      </>
+    )
+  }
+  const people = (p: Policy) =>
+    p.members === 1 ? m.people_n_one() : m.people_n({ n: String(p.members) })
+  const edit = (p: Policy, className?: string) => (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={className}
+      onClick={() => onEdit(p)}
+      aria-label={`${m.rules_edit()} ${p.name}`}
+    >
+      <Pencil /> {m.rules_edit()}
+    </Button>
+  )
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card">
+      {/* desktop: one row per rule */}
+      <table className="hidden w-full text-sm lg:table">
+        <thead className="border-b bg-muted/60 text-left text-xs whitespace-nowrap text-muted-foreground">
+          <tr>
+            <th className="px-4 py-2 font-medium">{m.rules_name()}</th>
+            <th className="px-2 py-2 font-medium">{m.rules_col_feishu()}</th>
+            <th className="px-2 py-2 font-medium">{m.rules_col_cycle()}</th>
+            <th className="px-2 py-2 font-medium">{m.rules_col_days()}</th>
+            <th className="px-2 py-2 text-right font-medium">{m.rules_col_people()}</th>
+            <th className="px-4 py-2">
+              <span className="sr-only">{m.rules_actions()}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {policies.map((p) => (
+            <tr key={p.id} className="hover:bg-muted/40">
+              <td className="px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{p.name}</span>
+                  {kind(p)}
+                </div>
+              </td>
+              <td className="px-2 py-2.5">{link(p)}</td>
+              <td className="px-2 py-2.5 whitespace-nowrap">
+                {cycleText(p)}
+                {p.kind === 'flex_rest' && (
+                  <div className="text-xs text-muted-foreground">
+                    {p.horizonWeeks === 1
+                      ? m.rules_weeks_one()
+                      : m.rules_weeks({ n: String(p.horizonWeeks) })}
+                  </div>
+                )}
+              </td>
+              <td className="px-2 py-2.5 text-muted-foreground">{daysText(p)}</td>
+              <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{people(p)}</td>
+              <td className="px-4 py-2.5 text-right">{edit(p, '-mr-2')}</td>
+            </tr>
           ))}
-        </section>
-        <section className="space-y-3">
-          <div>
-            <h2 className="text-base font-semibold">{m.rules_min_title()}</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">{m.rules_min_sub()}</p>
-          </div>
-          <div className="divide-y rounded-xl border bg-card">
-            {q.data.departments.map((d) => (
-              <DeptRow key={d.id} dept={d} />
-            ))}
-            {q.data.departments.length === 0 && (
-              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                {m.rules_no_depts()}
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
+        </tbody>
+      </table>
+      {/* phones: a compact list, the whole row opens the editor */}
+      <ul className="divide-y lg:hidden">
+        {policies.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-muted/40"
+              onClick={() => onEdit(p)}
+              aria-label={`${m.rules_edit()} ${p.name}`}
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-medium">{p.name}</span>
+                  {kind(p)}
+                </div>
+                <div className="text-sm">{link(p)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {[cycleText(p), p.kind === 'flex_rest' && daysText(p), people(p)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              </div>
+              <Pencil className="mt-1 size-4 shrink-0 text-muted-foreground" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -93,8 +264,8 @@ function PolicyForm({
   onDone,
 }: {
   policy?: Policy
-  discovery?: Awaited<ReturnType<typeof feishuDiscoveryFn>>
-  onDone?: () => void
+  discovery?: Discovery
+  onDone: () => void
 }) {
   const qc = useQueryClient()
   const [v, setV] = useState({
@@ -119,7 +290,7 @@ function PolicyForm({
     onSuccess: () => {
       toast.success(m.rules_saved())
       qc.invalidateQueries({ queryKey: ['admin'] })
-      onDone?.()
+      onDone()
     },
     onError: (e) => toast.error(errorText(e)),
   })
@@ -128,17 +299,22 @@ function PolicyForm({
   const shifts = discovery?.shifts ?? []
   return (
     <form
-      className="grid gap-4 rounded-xl border bg-card p-4 sm:grid-cols-2"
+      className="grid gap-4 sm:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault()
         mut.mutate()
       }}
     >
+      <DialogHeader className="sm:col-span-2">
+        <DialogTitle>{policy ? m.rules_edit_title() : m.rules_new_title()}</DialogTitle>
+        <DialogDescription>{m.rules_dialog_sub()}</DialogDescription>
+      </DialogHeader>
       <div className="grid content-start gap-1.5">
         <Label>{m.rules_name()}</Label>
         <Input
           value={v.name}
           required
+          autoFocus={!policy}
           onChange={(e) => setV({ ...v, name: e.target.value })}
           placeholder={m.rules_name_ph()}
         />
@@ -237,17 +413,15 @@ function PolicyForm({
           </div>
         </>
       )}
-      <div className="flex justify-end gap-2 sm:col-span-2">
-        {onDone && (
-          <Button type="button" variant="ghost" onClick={onDone}>
-            {m.cancel()}
-          </Button>
-        )}
-        <Button type="submit" size="sm" disabled={mut.isPending || tooFewDays}>
+      <DialogFooter className="sm:col-span-2">
+        <Button type="button" variant="outline" onClick={onDone}>
+          {m.cancel()}
+        </Button>
+        <Button type="submit" disabled={mut.isPending || tooFewDays}>
           {mut.isPending && <Loader2 className="animate-spin" />}
           {m.save()}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

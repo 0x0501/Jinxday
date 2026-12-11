@@ -176,8 +176,16 @@ export const listSettings = createServerFn({ method: 'GET' })
       .from(employees)
       .where(eq(employees.active, true))
       .groupBy(employees.departmentId)
+    const perPolicy = await db
+      .select({ policyId: employees.policyId, n: count() })
+      .from(employees)
+      .where(eq(employees.active, true))
+      .groupBy(employees.policyId)
     return {
-      policies: await db.select().from(policies).orderBy(asc(policies.name)),
+      policies: (await db.select().from(policies).orderBy(asc(policies.name))).map((p) => ({
+        ...p,
+        members: perPolicy.find((c) => c.policyId === p.id)?.n ?? 0,
+      })),
       departments: (await db.select().from(departments).orderBy(asc(departments.name))).map(
         (d) => ({
           ...d,

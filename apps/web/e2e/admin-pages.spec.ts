@@ -59,8 +59,8 @@ test('people: search, group, role and balance adjustment', async ({ page }) => {
 
 test('rules: create a 4-on/3-off rule; guard against too few days', async ({ page }) => {
   await go(page, '/admin/settings')
-  await page.getByRole('button', { name: 'New group' }).click()
-  const form = page.locator('form').first()
+  await page.getByRole('button', { name: 'New rule' }).click()
+  const form = page.getByRole('dialog')
   await form.getByRole('textbox').first().fill('e2e 做四休三')
   await form.getByRole('radio', { name: '4 on · 3 off' }).click()
   await expect(form).toContainText('Work 4 days, rest 3 each week')
@@ -72,8 +72,26 @@ test('rules: create a 4-on/3-off rule; guard against too few days', async ({ pag
   await form.getByRole('button', { name: 'Fri', exact: true }).click()
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Rule saved')).toBeVisible()
+  await expect(form).toBeHidden()
   await page.reload()
-  await expect(page.locator('input[value="e2e 做四休三"]')).toBeVisible()
+  await expect(page.getByText('e2e 做四休三').locator('visible=true')).toBeVisible()
+  await expect(page.getByText('4 on · 3 off').locator('visible=true').first()).toBeVisible()
+})
+
+test('rules: edit opens a dialog prefilled with the rule', async ({ page }) => {
+  await go(page, '/admin/settings')
+  const edit = page
+    .getByRole('button', { name: /^Edit / })
+    .locator('visible=true')
+    .first()
+  const name = (await edit.getAttribute('aria-label'))!.replace(/^Edit /, '')
+  await edit.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Edit rule' })).toBeVisible()
+  await expect(dialog.getByRole('textbox').first()).toHaveValue(name)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  await expectNoHorizontalOverflow(page)
 })
 
 test('rules: minimum on duty saves', async ({ page }) => {
