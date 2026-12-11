@@ -400,5 +400,14 @@
   "rules_any_day": "Any day",
   "rules_empty": "No rules yet. Create one to start scheduling.",
   "rules_actions": "Actions",
-  "people_n_one": "1 person"
+  "people_n_one": "1 person",
+  "rules_min_col_dept": "Department",
+  "rules_min_col_people": "People",
+  "rules_min_col_min": "Minimum on duty",
+  "rules_min_edit_title": "Minimum on duty · {dept}",
+  "rules_min_dialog_sub": "A day can't drop below this many people working. Requests that would break it are blocked.",
+  "rules_min_daily": "Every day",
+  "rules_min_by_day": "Different on some days",
+  "rules_min_by_day_sub": "Leave a day blank to use the daily minimum.",
+  "rules_min_none": "No minimum"
 }

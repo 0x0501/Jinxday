@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
+import { Checkbox } from '#/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -27,6 +28,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import { feishuDiscoveryFn, listSettings, updateDepartmentFn, upsertPolicyFn } from '#/fns/admin'
 import { PageHeader } from '#/components/app-shell'
+import { LogoLoader } from '#/components/logo'
 import { errorText, weekdayNarrow } from '#/lib/i18n'
 import { m } from '#/paraglide/messages'
 
@@ -40,6 +42,7 @@ const SEGMENT =
 const WD_SHORT = [m.wd_1, m.wd_2, m.wd_3, m.wd_4, m.wd_5, m.wd_6, m.wd_7]
 type Settings = Awaited<ReturnType<typeof listSettings>>
 type Policy = Settings['policies'][number]
+type Dept = Settings['departments'][number]
 
 type Discovery = Awaited<ReturnType<typeof feishuDiscoveryFn>>
 
@@ -52,8 +55,8 @@ function SettingsPage() {
   })
   // null: closed; 'new': create; otherwise the rule being edited
   const [editing, setEditing] = useState<Policy | 'new' | null>(null)
-  if (!q.data)
-    return <Loader2 className="mx-auto mt-10 size-5 animate-spin text-muted-foreground" />
+  const [editingDept, setEditingDept] = useState<Dept | null>(null)
+  if (!q.data) return <LogoLoader />
   return (
     <div className="space-y-10">
       <section className="space-y-3">
@@ -73,21 +76,12 @@ function SettingsPage() {
         )}
         <RulesTable policies={q.data.policies} discovery={discovery.data} onEdit={setEditing} />
       </section>
-      <section className="max-w-2xl space-y-3">
+      <section className="space-y-3">
         <div>
           <h2 className="text-base font-semibold">{m.rules_min_title()}</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">{m.rules_min_sub()}</p>
         </div>
-        <div className="divide-y rounded-xl border bg-card">
-          {q.data.departments.map((d) => (
-            <DeptRow key={d.id} dept={d} />
-          ))}
-          {q.data.departments.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-              {m.rules_no_depts()}
-            </p>
-          )}
-        </div>
+        <MinTable departments={q.data.departments} onEdit={setEditingDept} />
       </section>
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent
@@ -106,6 +100,13 @@ function SettingsPage() {
               discovery={discovery.data}
               onDone={() => setEditing(null)}
             />
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={editingDept !== null} onOpenChange={(o) => !o && setEditingDept(null)}>
+        <DialogContent className="sm:max-w-lg" onOpenAutoFocus={(e) => e.preventDefault()}>
+          {editingDept && (
+            <MinForm key={editingDept.id} dept={editingDept} onDone={() => setEditingDept(null)} />
           )}
         </DialogContent>
       </Dialog>
@@ -469,44 +470,176 @@ function IdPicker({
   )
 }
 
-function DeptRow({ dept }: { dept: Settings['departments'][number] }) {
+/** "Sat 2 · Sun 0": the days that differ from the daily minimum. */
+function overridesText(d: Dept) {
+  return (d.minOnDutyByWeekday ?? [])
+    .map((n, i) => (n == null ? null : `${WD_SHORT[i]!()} ${n}`))
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function MinTable({ departments, onEdit }: { departments: Dept[]; onEdit: (d: Dept) => void }) {
+  if (departments.length === 0)
+    return (
+      <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+        {m.rules_no_depts()}
+      </p>
+    )
+  const people = (d: Dept) =>
+    d.members === 1 ? m.people_n_one() : m.people_n({ n: String(d.members) })
+  const min = (d: Dept) => (
+    <>
+      <div className="tabular-nums">{d.minOnDuty > 0 ? d.minOnDuty : m.rules_min_none()}</div>
+      {overridesText(d) && (
+        <div className="text-xs text-muted-foreground tabular-nums">{overridesText(d)}</div>
+      )}
+    </>
+  )
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card">
+      <table className="hidden w-full text-sm lg:table">
+        <thead className="border-b bg-muted/60 text-left text-xs whitespace-nowrap text-muted-foreground">
+          <tr>
+            <th className="px-4 py-2 font-medium">{m.rules_min_col_dept()}</th>
+            <th className="px-2 py-2 text-right font-medium">{m.rules_min_col_people()}</th>
+            <th className="w-1/3 px-2 py-2 pl-10 font-medium">{m.rules_min_col_min()}</th>
+            <th className="px-4 py-2">
+              <span className="sr-only">{m.rules_actions()}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {departments.map((d) => (
+            <tr key={d.id} className="hover:bg-muted/40">
+              <td className="px-4 py-2.5 font-medium">{d.name}</td>
+              <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{people(d)}</td>
+              <td className="px-2 py-2.5 pl-10">{min(d)}</td>
+              <td className="px-4 py-2.5 text-right">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-mr-2"
+                  onClick={() => onEdit(d)}
+                  aria-label={`${m.rules_edit()} ${d.name}`}
+                >
+                  <Pencil /> {m.rules_edit()}
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="divide-y lg:hidden">
+        {departments.map((d) => (
+          <li key={d.id}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40"
+              onClick={() => onEdit(d)}
+              aria-label={`${m.rules_edit()} ${d.name}`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{d.name}</div>
+                <div className="text-xs text-muted-foreground">{people(d)}</div>
+              </div>
+              <div className="text-right text-sm">{min(d)}</div>
+              <Pencil className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function MinForm({ dept, onDone }: { dept: Dept; onDone: () => void }) {
   const qc = useQueryClient()
-  const [min, setMin] = useState(dept.minOnDuty)
+  const [daily, setDaily] = useState(String(dept.minOnDuty))
+  const [byDay, setByDay] = useState<string[]>(
+    (dept.minOnDutyByWeekday ?? Array(7).fill(null)).map((n) => (n == null ? '' : String(n))),
+  )
+  const [showDays, setShowDays] = useState(byDay.some((x) => x !== ''))
+  const num = (x: string) => Math.max(0, Math.floor(Number(x) || 0))
   const mut = useMutation({
-    mutationFn: () =>
-      updateDepartmentFn({
-        data: { id: dept.id, minOnDuty: min, minOnDutyByWeekday: dept.minOnDutyByWeekday ?? null },
-      }),
+    mutationFn: () => {
+      const days = showDays ? byDay.map((x) => (x === '' ? null : num(x))) : null
+      return updateDepartmentFn({
+        data: {
+          id: dept.id,
+          minOnDuty: num(daily),
+          minOnDutyByWeekday: days?.some((x) => x != null) ? days : null,
+        },
+      })
+    },
     onSuccess: () => {
-      toast.success(m.rules_min_saved({ dept: dept.name, n: String(min) }))
+      toast.success(m.rules_min_saved({ dept: dept.name, n: String(num(daily)) }))
       qc.invalidateQueries({ queryKey: ['admin'] })
+      onDone()
     },
     onError: (e) => toast.error(errorText(e)),
   })
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5">
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{dept.name}</div>
-        <div className="text-xs text-muted-foreground">
-          {m.people_n({ n: String(dept.members) })}
-        </div>
+    <form
+      className="grid gap-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        mut.mutate()
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{m.rules_min_edit_title({ dept: dept.name })}</DialogTitle>
+        <DialogDescription>{m.rules_min_dialog_sub()}</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-1.5">
+        <Label htmlFor="min-daily">{m.rules_min_daily()}</Label>
+        <Input
+          id="min-daily"
+          type="number"
+          min={0}
+          inputMode="numeric"
+          className="w-28"
+          value={daily}
+          onChange={(e) => setDaily(e.target.value)}
+        />
       </div>
-      <Input
-        type="number"
-        min={0}
-        className="h-8 w-20"
-        value={min}
-        aria-label={`${dept.name} · ${m.rules_min_title()}`}
-        onChange={(e) => setMin(Number(e.target.value))}
-      />
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={min === dept.minOnDuty || mut.isPending}
-        onClick={() => mut.mutate()}
-      >
-        {m.save()}
-      </Button>
-    </div>
+      <div className="grid gap-2">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <Checkbox checked={showDays} onCheckedChange={(c) => setShowDays(c === true)} />
+          {m.rules_min_by_day()}
+        </label>
+        {showDays && (
+          <>
+            <div className="grid grid-cols-7 gap-1.5">
+              {WD_SHORT.map((w, i) => (
+                <label key={i} className="grid gap-1 text-center text-xs text-muted-foreground">
+                  <span className="sm:hidden">{weekdayNarrow(i)}</span>
+                  <span className="hidden sm:inline">{w()}</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    inputMode="numeric"
+                    aria-label={w()}
+                    className="[appearance:textfield] px-1 text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    placeholder={String(num(daily))}
+                    value={byDay[i]}
+                    onChange={(e) => setByDay(byDay.map((x, j) => (j === i ? e.target.value : x)))}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{m.rules_min_by_day_sub()}</p>
+          </>
+        )}
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          {m.cancel()}
+        </Button>
+        <Button type="submit" disabled={mut.isPending}>
+          {mut.isPending && <Loader2 className="animate-spin" />}
+          {m.save()}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

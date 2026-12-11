@@ -400,5 +400,14 @@
   "rules_any_day": "任意一天",
   "rules_empty": "还没有规则，新建一条开始排班。",
   "rules_actions": "操作",
-  "people_n_one": "1 人"
+  "people_n_one": "1 人",
+  "rules_min_col_dept": "部门",
+  "rules_min_col_people": "人数",
+  "rules_min_col_min": "最低在岗",
+  "rules_min_edit_title": "最低在岗人数 · {dept}",
+  "rules_min_dialog_sub": "每天在岗人数不能低于这个数，会打破它的休息申请将被拦截。",
+  "rules_min_daily": "每天",
+  "rules_min_by_day": "个别日子不同",
+  "rules_min_by_day_sub": "留空的日子按每天的最低人数。",
+  "rules_min_none": "不限"
 }
