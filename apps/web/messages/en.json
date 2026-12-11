@@ -431,6 +431,9 @@
   "appr_withdrawn": "Request withdrawn",
   "me_rest_pending": "{day}: sent for approval",
   "me_rest_pending_sub": "You're on duty that day until it's approved. You'll get a message in Feishu.",
-  "err_already_pending": "A rest request for this day is already waiting for approval",
-  "sync_step_approval": "Only with Feishu approval: add the approval:approval scope, and under Events add 审批实例状态变更 (approval_instance) with the request URL above"
+  "err_already_pending": "This is already waiting for approval",
+  "sync_step_approval": "Only with Feishu approval: add the approval:approval scope, and under Events add 审批实例状态变更 (approval_instance) with the request URL above",
+  "adm_free_pending_ok": "Free Day sent for approval",
+  "adm_free_pending_desc": "Everyone stays on duty until it is approved. You will get a message in Feishu.",
+  "adm_free_pending": "Free Day waiting for approval: {reason}"
 }

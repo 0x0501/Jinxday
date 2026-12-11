@@ -351,6 +351,19 @@ type ApprovalRow = typeof approvalRequests.$inferSelect
 
 /** Carry out (or, for a revoked approval, undo) an approved request. Runs in the caller's tx. */
 export async function applyApproved(tx: Tx, req: ApprovalRow, mode: 'apply' | 'undo') {
+  if (req.kind === 'free_day') {
+    if (!req.policyId) return
+    if (mode === 'apply') {
+      await applyFreeDay(tx, req.employeeId, req.policyId, req.date, req.reason ?? '')
+      return
+    }
+    const [fd] = await tx
+      .select({ id: freeDays.id })
+      .from(freeDays)
+      .where(and(eq(freeDays.policyId, req.policyId), eq(freeDays.date, req.date)))
+    if (fd) await clearFreeDay(tx, req.employeeId, fd.id)
+    return
+  }
   if (req.kind !== 'rest') return
   const { employee } = await getEmployee(tx, req.employeeId)
   await lockDeptDate(tx, employee.departmentId, req.date)
@@ -595,9 +608,48 @@ export async function adminSetDays(actorId: string, cells: AdminCell[], reason?:
   })
 }
 
-/** Set a company Free Day for every member of a flex policy (e.g. 12/5 福利假). */
+/**
+ * Set a company Free Day for every member of a flex policy (e.g. 12/5 福利假). With Free Day
+ * approval on, this only submits the request; the day is set once it's approved.
+ */
 export async function setFreeDay(actorId: string, policyId: string, date: ISODate, reason: string) {
   return db.transaction(async (tx) => {
+    const approvalCode = await approvalCodeFor(tx, 'free_day')
+    if (approvalCode) {
+      const [dup] = await tx
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.kind, 'free_day'),
+            eq(approvalRequests.status, 'pending'),
+            eq(approvalRequests.policyId, policyId),
+            eq(approvalRequests.date, date),
+          ),
+        )
+      if (dup) throw new DomainError('already_pending', '这一天的福利假正在审批中')
+      await submitApproval(tx, {
+        kind: 'free_day',
+        approvalCode,
+        employeeId: actorId,
+        date,
+        policyId,
+        reason,
+      })
+      return { pending: true as const, affected: 0 }
+    }
+    return { pending: false as const, ...(await applyFreeDay(tx, actorId, policyId, date, reason)) }
+  })
+}
+
+async function applyFreeDay(
+  tx: Tx,
+  actorId: string,
+  policyId: string,
+  date: ISODate,
+  reason: string,
+) {
+  {
     const [fd] = await tx
       .insert(freeDays)
       .values({ policyId, date, reason, createdBy: actorId })
@@ -631,11 +683,15 @@ export async function setFreeDay(actorId: string, policyId: string, date: ISODat
       })
     }
     return { freeDay: fd!, affected: changes.length }
-  })
+  }
 }
 
 export async function removeFreeDay(actorId: string, freeDayId: string) {
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => clearFreeDay(tx, actorId, freeDayId))
+}
+
+async function clearFreeDay(tx: Tx, actorId: string, freeDayId: string) {
+  {
     const [fd] = await tx.delete(freeDays).where(eq(freeDays.id, freeDayId)).returning()
     if (!fd) throw new DomainError('not_found', '福利假不存在')
     const rows = await tx
@@ -669,7 +725,7 @@ export async function removeFreeDay(actorId: string, freeDayId: string) {
       })
     }
     return { restored: changes.length }
-  })
+  }
 }
 
 /**

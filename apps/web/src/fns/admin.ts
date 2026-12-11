@@ -71,6 +71,18 @@ export const adminCalendar = createServerFn({ method: 'GET' })
       .select()
       .from(freeDays)
       .where(and(gte(freeDays.date, data.from), lte(freeDays.date, data.to)))
+    const { approvalRequests } = await import('@jinx/db')
+    const pendingFree = await db
+      .select({ date: approvalRequests.date, reason: approvalRequests.reason })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.kind, 'free_day'),
+          eq(approvalRequests.status, 'pending'),
+          gte(approvalRequests.date, data.from),
+          lte(approvalRequests.date, data.to),
+        ),
+      )
 
     // per-department per-day staffing (all active members, not just the filtered ones)
     const deptIds = [...new Set(people.map((p) => p.departmentId).filter(Boolean))] as string[]
@@ -123,6 +135,8 @@ export const adminCalendar = createServerFn({ method: 'GET' })
       departments: depts.map((d) => ({ id: d.id, name: d.name, minOnDuty: d.minOnDuty })),
       policies: await db.select().from(policies).orderBy(asc(policies.name)),
       freeDays: fds,
+      /** Free Days waiting for approval */
+      pendingFreeDays: pendingFree,
       staffing,
     }
   })
@@ -151,7 +165,7 @@ export const setFreeDayFn = createServerFn({ method: 'POST' })
     const r = await domain(() =>
       s.setFreeDay(context.viewer.employee.id, data.policyId, data.date, data.reason),
     )
-    return { affected: r.affected }
+    return { affected: r.affected, pending: r.pending }
   })
 
 export const removeFreeDayFn = createServerFn({ method: 'POST' })

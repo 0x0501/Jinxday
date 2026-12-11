@@ -431,6 +431,9 @@
   "appr_withdrawn": "已撤回申请",
   "me_rest_pending": "{day}：已提交审批",
   "me_rest_pending_sub": "审批通过前当天照常上班，结果会在飞书里通知你。",
-  "err_already_pending": "这一天的休息申请正在审批中",
-  "sync_step_approval": "仅在使用飞书审批时：开通 approval:approval 权限，并在「事件配置」中添加「审批实例状态变更」事件，请求地址同上"
+  "err_already_pending": "已在审批中",
+  "sync_step_approval": "仅在使用飞书审批时：开通 approval:approval 权限，并在「事件配置」中添加「审批实例状态变更」事件，请求地址同上",
+  "adm_free_pending_ok": "福利假已提交审批",
+  "adm_free_pending_desc": "审批通过前全员照常上班，结果会在飞书里通知你。",
+  "adm_free_pending": "福利假审批中：{reason}"
 }

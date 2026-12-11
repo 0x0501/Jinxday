@@ -261,6 +261,7 @@ function AdminBoard() {
     data?.departments.find((d) => d.id === id)?.name ?? m.me_unassigned()
   const flexPolicies = (data?.policies ?? []).filter((p) => p.kind === 'flex_rest')
   const freeByDate = new Map((data?.freeDays ?? []).map((f) => [f.date, f]))
+  const pendingFreeByDate = new Map((data?.pendingFreeDays ?? []).map((f) => [f.date, f]))
 
   return (
     <div className="space-y-4">
@@ -402,6 +403,7 @@ function AdminBoard() {
                         date={d}
                         today={today}
                         freeDay={fd}
+                        pendingFree={pendingFreeByDate.get(d)}
                         onSetFree={() => setFreeDialog(d)}
                         onRemoveFree={() => fd && removeFree.mutate(fd.id)}
                       />
@@ -574,12 +576,15 @@ function DateHeader({
   date,
   today,
   freeDay,
+  pendingFree,
   onSetFree,
   onRemoveFree,
 }: {
   date: ISODate
   today: ISODate
   freeDay?: { reason: string }
+  /** a Free Day for this date is waiting for approval */
+  pendingFree?: { reason: string | null }
   onSetFree: () => void
   onRemoveFree: () => void
 }) {
@@ -602,6 +607,7 @@ function DateHeader({
           date === today && 'text-brand',
           isoWeekday(date) >= 6 && 'bg-muted/40',
           freeDay && 'bg-free/60',
+          pendingFree && !freeDay && 'outline-1 -outline-offset-4 outline-free-ink outline-dashed',
         )}
       >
         <span className="text-[11px] text-muted-foreground">{weekdayShort(date)}</span>
@@ -627,7 +633,12 @@ function DateHeader({
             {dayLabel(date)}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {freeDay ? (
+          {pendingFree && !freeDay ? (
+            <DropdownMenuItem disabled>
+              <Gift className="text-free-ink" />{' '}
+              {m.adm_free_pending({ reason: pendingFree.reason ?? '' })}
+            </DropdownMenuItem>
+          ) : freeDay ? (
             <DropdownMenuItem onSelect={onRemoveFree} variant="destructive">
               <Gift /> {m.adm_remove_free({ reason: freeDay.reason })}
             </DropdownMenuItem>
@@ -940,6 +951,10 @@ function FreeDayDialog({
   const mut = useMutation({
     mutationFn: () => setFreeDayFn({ data: { policyId, date, reason } }),
     onSuccess: (r) => {
+      if (r.pending) {
+        toast.success(m.adm_free_pending_ok(), { description: m.adm_free_pending_desc() })
+        return onDone()
+      }
       toast.success(
         r.affected === 1 ? m.adm_free_ok_one() : m.adm_free_ok({ n: String(r.affected) }),
         { description: m.adm_free_ok_desc() },
