@@ -18,6 +18,7 @@ import {
   type SwapStatus,
 } from '@jinx/core'
 import {
+  approvalRequests,
   db,
   departments,
   employees,
@@ -32,6 +33,7 @@ import {
 } from '@jinx/db'
 import { and, asc, eq, gte, inArray, isNull, lte, lt, sql } from 'drizzle-orm'
 import { env } from '../env'
+import { approvalCodeFor, pendingRests, submitApproval, withPending } from './approval'
 import { enqueue } from './jobs'
 
 export class DomainError extends Error {
@@ -223,7 +225,8 @@ export async function applyChanges(
 }
 
 export type RestResult =
-  | { ok: true; usesBalance: boolean }
+  /** pending: sent for approval; the day stays a workday until it is approved */
+  | { ok: true; usesBalance: boolean; pending: boolean }
   | {
       ok: false
       code: string
@@ -239,6 +242,7 @@ const REJECT_MSG: Record<string, string> = {
   already_off: '这一天已经是休息日',
   no_balance: '本周已休息，且没有可用的排班调休余额',
   understaffed: '本周未达到最低在岗人数，你可以选择与已排休的同事换休',
+  already_pending: '这一天的休息申请正在审批中',
 }
 
 export async function requestRest(employeeId: string, date: ISODate): Promise<RestResult> {
@@ -246,12 +250,30 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
     const { employee, policy } = await getEmployee(tx, employeeId)
     if (!policy) return { ok: false, code: 'not_flex_policy', message: REJECT_MSG.not_flex_policy! }
     await lockDeptDate(tx, employee.departmentId, date)
-    const [ownWeek, dept, minOnDuty, ledger] = await Promise.all([
+    const days = weekDates(date)
+    const [savedWeek, dept, minOnDuty, ledger] = await Promise.all([
       weekOf(tx, employeeId, date),
       departmentDay(tx, employee.departmentId, date),
       minOnDutyFor(tx, employee.departmentId, date),
       ledgerFor(tx, employee, policy),
     ])
+    // rest days waiting for approval hold their slot: count them in the quota and the headcount
+    const pending = await pendingRests(
+      tx,
+      [employeeId, ...dept.map((m) => m.employeeId)],
+      days[0]!,
+      days[6]!,
+    )
+    if (pending.get(employeeId)?.has(date))
+      return { ok: false, code: 'already_pending', message: REJECT_MSG.already_pending! }
+    const ownWeek = withPending(savedWeek, pending.get(employeeId))
+    // pending colleagues aren't really off yet, so they can't be offered as swap partners
+    const pendingOff = new Set<string>()
+    for (const m of dept)
+      if (pending.get(m.employeeId)?.has(date)) {
+        m.status = 'rest'
+        pendingOff.add(m.employeeId)
+      }
     // the requester counts even if they have no department row
     if (!dept.some((m) => m.employeeId === employeeId)) {
       dept.push({
@@ -281,7 +303,9 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
         const names = new Map(dept.map((m) => [m.employeeId, m.name]))
         return {
           ...base,
-          candidates: decision.swapCandidateIds.map((id) => ({ id, name: names.get(id) ?? '' })),
+          candidates: decision.swapCandidateIds
+            .filter((id) => !pendingOff.has(id))
+            .map((id) => ({ id, name: names.get(id) ?? '' })),
           staffing: {
             onDutyAfter: decision.staffing.onDutyAfter,
             minOnDuty: decision.staffing.minOnDuty,
@@ -293,19 +317,57 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
         const candidates = dept
           .filter(
             (m) =>
-              m.employeeId !== employeeId && m.policyKind === 'flex_rest' && m.status === 'rest',
+              m.employeeId !== employeeId &&
+              m.policyKind === 'flex_rest' &&
+              m.status === 'rest' &&
+              !pendingOff.has(m.employeeId),
           )
           .map((m) => ({ id: m.employeeId, name: m.name }))
         if (candidates.length) return { ...base, candidates }
       }
       return base
     }
+    const approvalCode = await approvalCodeFor(tx, 'rest')
+    if (approvalCode) {
+      await submitApproval(tx, {
+        kind: 'rest',
+        approvalCode,
+        employeeId,
+        date,
+        reason: decision.usesBalance ? '使用排班调休' : null,
+      })
+      return { ok: true, usesBalance: decision.usesBalance, pending: true }
+    }
     await applyChanges(tx, [{ employeeId, date, from: ownWeek.get(date), to: 'rest' }], {
       source: 'employee',
       actorId: employeeId,
       reason: decision.usesBalance ? '使用排班调休' : null,
     })
-    return { ok: true, usesBalance: decision.usesBalance }
+    return { ok: true, usesBalance: decision.usesBalance, pending: false }
+  })
+}
+
+type ApprovalRow = typeof approvalRequests.$inferSelect
+
+/** Carry out (or, for a revoked approval, undo) an approved request. Runs in the caller's tx. */
+export async function applyApproved(tx: Tx, req: ApprovalRow, mode: 'apply' | 'undo') {
+  if (req.kind !== 'rest') return
+  const { employee } = await getEmployee(tx, req.employeeId)
+  await lockDeptDate(tx, employee.departmentId, req.date)
+  const current = (await weekOf(tx, req.employeeId, req.date)).get(req.date)
+  const [from, to] = mode === 'apply' ? ([current, 'rest'] as const) : (['rest', 'work'] as const)
+  // already rest (or a Free Day) when approved, or no longer rest when revoked: nothing to do
+  if (mode === 'apply' ? current === 'rest' || current === 'free' : current !== 'rest') return
+  await applyChanges(tx, [{ employeeId: req.employeeId, date: req.date, from, to }], {
+    source: 'employee',
+    actorId: req.employeeId,
+    reason: mode === 'apply' ? '审批通过' : '审批已撤销',
+  })
+  await enqueue(tx, 'notify.schedule_changed', {
+    employeeId: req.employeeId,
+    title: mode === 'apply' ? '你的休息申请已通过' : '你的休息申请已撤销',
+    reason: null,
+    lines: [{ date: req.date, from: from ?? null, to }],
   })
 }
 

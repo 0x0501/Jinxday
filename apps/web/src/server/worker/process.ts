@@ -1,8 +1,18 @@
 import type { DayStatus, ISODate } from '@jinx/core'
-import { db, employees, jobs, policies, scheduleDays, swapRequests } from '@jinx/db'
 import {
+  approvalRequests,
+  db,
+  employees,
+  jobs,
+  policies,
+  scheduleDays,
+  swapRequests,
+} from '@jinx/db'
+import {
+  buildApprovalForm,
   FeishuApiError,
   scheduleChangedCard,
+  textCard,
   swapFinalCard,
   swapRequestCard,
   swapRequesterCard,
@@ -10,7 +20,8 @@ import {
   type SwapCardInput,
 } from '@jinx/feishu'
 import { and, eq, inArray, lt, sql } from 'drizzle-orm'
-import { appLink } from '../env'
+import { appLink, env } from '../env'
+import { applyInstanceStatus } from '../services/approval'
 import { feishu, feishuEnabled } from '../services/feishu'
 import type { JobKind, JobPayloads } from '../services/jobs'
 import { dateLabel, statusZh } from '../services/schedule'
@@ -238,10 +249,146 @@ async function scheduleChanged(job: JobRow) {
   await done([job.id])
 }
 
+// ───────────── approvals ─────────────
+
+const APPROVAL_TEXT = {
+  rest: (name: string, day: string, reason: string | null) =>
+    `${name} 申请 ${day} 休息${reason ? `（${reason}）` : ''}。由 Jinx Day 提交，通过后排班自动改为休息。`,
+  free_day: (name: string, day: string, reason: string | null, policy?: string) =>
+    `${name} 申请为「${policy ?? ''}」设置 ${day} 公司福利假${reason ? `：${reason}` : ''}。由 Jinx Day 提交，通过后全组当天休息。`,
+  swap: (name: string, day: string, reason: string | null) =>
+    `${name} 已与同事换休：${day}${reason ? `，${reason}` : ''}。双方已确认，排班已更新，此审批仅作知会。`,
+}
+
+/** The request can't be submitted (bad form, unknown definition): close it and tell the person. */
+async function failApproval(req: typeof approvalRequests.$inferSelect, why: string) {
+  await db
+    .update(approvalRequests)
+    .set({ status: 'failed', failureReason: why, decidedAt: new Date() })
+    .where(eq(approvalRequests.id, req.id))
+  if (req.kind !== 'swap') {
+    const [emp] = await db.select().from(employees).where(eq(employees.id, req.employeeId))
+    if (emp && feishuEnabled())
+      await feishu.im.sendCard(
+        emp.feishuUserId,
+        textCard(
+          `${dateLabel(req.date)} 的申请未能提交审批`,
+          `${why}\n\n这一天的排班没有改动，请联系管理员。`,
+          appLink('/me'),
+          'red',
+        ),
+        'user_id',
+        `approval-fail-${req.id}`,
+      )
+  }
+}
+
+async function approvalSubmit(job: JobRow) {
+  const { requestId } = job.payload as JobPayloads['approval.submit']
+  const [req] = await db.select().from(approvalRequests).where(eq(approvalRequests.id, requestId))
+  // withdrawn before it reached Feishu, or already submitted by an earlier attempt
+  if (!req || req.status !== 'pending' || req.instanceCode)
+    return done([job.id], 'nothing to submit')
+  if (!feishuEnabled()) return done([job.id], SKIP_UNCONFIGURED)
+  const [emp] = await db.select().from(employees).where(eq(employees.id, req.employeeId))
+  if (!emp) return done([job.id], 'employee missing')
+  const [pol] = req.policyId
+    ? await db.select({ name: policies.name }).from(policies).where(eq(policies.id, req.policyId))
+    : []
+  let def
+  try {
+    def = await feishu.approval.getDefinition(req.approvalCode)
+  } catch (e) {
+    if (e instanceof FeishuApiError && e.code < 500) {
+      await failApproval(req, `找不到审批流程（${e.code}），可能已被删除或停用。`)
+      return done([job.id], e.message)
+    }
+    throw e
+  }
+  const built = buildApprovalForm(def.widgets, {
+    date: req.date,
+    text: APPROVAL_TEXT[req.kind](emp.name, dateLabel(req.date), req.reason, pol?.name),
+    timeZone: env.timeZone,
+  })
+  if (!built.ok) {
+    await failApproval(
+      req,
+      `审批表单中有 Jinx Day 无法填写的必填项：${built.unfillable.join('、')}。`,
+    )
+    return done([job.id], 'unfillable form')
+  }
+  try {
+    const instanceCode = await feishu.approval.createInstance({
+      approvalCode: req.approvalCode,
+      userId: emp.feishuUserId,
+      form: built.form,
+      uuid: req.id,
+    })
+    await db.update(approvalRequests).set({ instanceCode }).where(eq(approvalRequests.id, req.id))
+    log('approval submitted', req.kind, req.id, instanceCode)
+    await done([job.id])
+  } catch (e) {
+    // 60012: this uuid already created an instance (an earlier attempt whose reply was lost);
+    // its code can't be recovered, so close the request rather than create a second one
+    if (e instanceof FeishuApiError && e.code === 60012) {
+      await failApproval(req, '审批可能已提交过但未能确认，请在飞书审批中查看。')
+      return done([job.id], e.message)
+    }
+    if (e instanceof FeishuApiError && e.code < 500 && e.code !== 99991400) {
+      await failApproval(req, `飞书拒绝了这次审批提交（${e.code}）。`)
+      return done([job.id], e.message)
+    }
+    throw e
+  }
+}
+
+async function approvalCancel(job: JobRow) {
+  const { requestId } = job.payload as JobPayloads['approval.cancel']
+  const [req] = await db.select().from(approvalRequests).where(eq(approvalRequests.id, requestId))
+  if (!req?.instanceCode) return done([job.id], 'no instance')
+  if (!feishuEnabled()) return done([job.id], SKIP_UNCONFIGURED)
+  const [emp] = await db.select().from(employees).where(eq(employees.id, req.employeeId))
+  if (!emp) return done([job.id], 'employee missing')
+  try {
+    await feishu.approval.cancelInstance(req.approvalCode, req.instanceCode, emp.feishuUserId)
+    await done([job.id])
+  } catch (e) {
+    // e.g. the definition doesn't allow withdrawing: Jinx Day already ignores the request
+    if (e instanceof FeishuApiError && e.code < 500) return done([job.id], e.message)
+    throw e
+  }
+}
+
+async function approvalSync(job: JobRow) {
+  const { instanceCode } = job.payload as JobPayloads['approval.sync']
+  if (!feishuEnabled()) return done([job.id], SKIP_UNCONFIGURED)
+  const status = await feishu.approval.getInstanceStatus(instanceCode)
+  await applyInstanceStatus(instanceCode, status)
+  await done([job.id])
+}
+
+async function notifyText(job: JobRow) {
+  const p = job.payload as JobPayloads['notify.text']
+  if (!feishuEnabled()) return done([job.id], SKIP_UNCONFIGURED)
+  const [emp] = await db.select().from(employees).where(eq(employees.id, p.employeeId))
+  if (!emp) return done([job.id], 'employee missing')
+  await feishu.im.sendCard(
+    emp.feishuUserId,
+    textCard(p.title, p.content, appLink('/me'), p.template),
+    'user_id',
+    `job-${job.id}`,
+  )
+  await done([job.id])
+}
+
 const HANDLERS: Record<Exclude<JobKind, 'feishu.sync'>, (j: JobRow) => Promise<void>> = {
   'swap.created': swapCreated,
   'swap.final': swapFinal,
   'notify.schedule_changed': scheduleChanged,
+  'notify.text': notifyText,
+  'approval.submit': approvalSubmit,
+  'approval.cancel': approvalCancel,
+  'approval.sync': approvalSync,
 }
 
 /** Process one round of due jobs. Returns how many were claimed. */

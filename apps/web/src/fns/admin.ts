@@ -455,3 +455,64 @@ export const devEmployeesFn = createServerFn({ method: 'GET' }).handler(async ()
     .leftJoin(departments, eq(employees.departmentId, departments.id))
     .orderBy(asc(employees.role), asc(employees.name))
 })
+
+export const approvalSettingsFn = createServerFn({ method: 'GET' })
+  .middleware([adminOnly])
+  .handler(async () => {
+    const { approvalConfig } = await import('#/server/services/approval')
+    return approvalConfig()
+  })
+
+const approvalCode = z.string().trim().max(100).nullable()
+
+/**
+ * Save the approval settings. Every code is checked against Feishu first: the definition must
+ * exist and Jinx Day must be able to fill its required fields; its events are then subscribed.
+ */
+export const saveApprovalSettingsFn = createServerFn({ method: 'POST' })
+  .middleware([adminOnly])
+  .validator(
+    z.object({
+      enabled: z.boolean(),
+      codes: z.object({ rest: approvalCode, swap: approvalCode, free_day: approvalCode }),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { saveApprovalConfig, EMPTY_APPROVAL } = await import('#/server/services/approval')
+    const { feishu, feishuEnabled } = await import('#/server/services/feishu')
+    const { buildApprovalForm } = await import('@jinx/feishu')
+    const { env } = await import('#/server/env')
+    type Kind = keyof typeof data.codes
+    const errors: Partial<Record<Kind, string>> = {}
+    const names = { ...EMPTY_APPROVAL.names }
+    const codes = { ...EMPTY_APPROVAL.codes }
+    for (const kind of Object.keys(data.codes) as Kind[]) {
+      const code = data.codes[kind] || null
+      codes[kind] = code
+      if (!code) continue
+      if (!feishuEnabled()) {
+        errors[kind] = 'feishu_not_configured'
+        continue
+      }
+      try {
+        const def = await feishu.approval.getDefinition(code)
+        const built = buildApprovalForm(def.widgets, {
+          date: '2026-01-01',
+          text: 'check',
+          timeZone: env.timeZone,
+        })
+        if (!built.ok) {
+          errors[kind] = `unfillable:${built.unfillable.join('、')}`
+          continue
+        }
+        await feishu.approval.subscribe(code)
+        names[kind] = def.name
+      } catch (e) {
+        errors[kind] = `feishu:${(e as Error).message.slice(0, 200)}`
+      }
+    }
+    if (Object.keys(errors).length) return { ok: false as const, errors }
+    const cfg = { enabled: data.enabled, codes, names }
+    await saveApprovalConfig(cfg)
+    return { ok: true as const, config: cfg }
+  })

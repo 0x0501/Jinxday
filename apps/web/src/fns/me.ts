@@ -89,10 +89,14 @@ export const getMyCalendar = createServerFn({ method: 'GET' })
       : []
     const byId = new Map(people.map((p) => [p.id, p]))
     const ledger = await s.ledgerFor(db, employee, policy)
+    const { pendingRests } = await import('#/server/services/approval')
+    const pending = (await pendingRests(db, [employee.id], data.from, data.to)).get(employee.id)
 
     return {
       days: Object.fromEntries(mine) as Record<string, DayStatus>,
       freeDays: fds,
+      /** rest days waiting for approval; still workdays until approved */
+      pendingRest: [...(pending ?? [])],
       staffing,
       ledger: ledger && {
         available: ledger.available,
@@ -141,6 +145,14 @@ export const cancelRestFn = createServerFn({ method: 'POST' })
     const s = await import('#/server/services/schedule')
     await wrap(() => s.cancelRest(context.viewer.employee.id, data.date))
     return { ok: true }
+  })
+
+export const withdrawRestRequestFn = createServerFn({ method: 'POST' })
+  .middleware([authed])
+  .validator(z.object({ date: isoDate }))
+  .handler(async ({ data, context }) => {
+    const { withdrawRestRequest } = await import('#/server/services/approval')
+    return { ok: await withdrawRestRequest(context.viewer.employee.id, data.date) }
   })
 
 export const createSwapFn = createServerFn({ method: 'POST' })

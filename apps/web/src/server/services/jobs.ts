@@ -5,6 +5,15 @@ export type JobPayloads = {
   'feishu.sync': { items: { employeeId: string; date: ISODate }[] }
   'swap.created': { swapId: string }
   'swap.final': { swapId: string; detail?: string }
+  'approval.submit': { requestId: string }
+  'approval.cancel': { requestId: string }
+  'approval.sync': { instanceCode: string }
+  'notify.text': {
+    employeeId: string
+    title: string
+    content: string
+    template?: 'blue' | 'green' | 'grey' | 'orange' | 'red'
+  }
   'notify.schedule_changed': {
     employeeId: string
     title: string

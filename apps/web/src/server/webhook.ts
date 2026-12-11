@@ -1,7 +1,8 @@
-import { db, employees } from '@jinx/db'
+import { approvalRequests, db, employees } from '@jinx/db'
 import { parseWebhook, swapFinalCard, type CardActionPayload } from '@jinx/feishu'
 import { eq, or } from 'drizzle-orm'
 import { appLink, env } from './env'
+import { enqueue } from './services/jobs'
 import { dateLabel, DomainError, respondSwap, type SwapResponse } from './services/schedule'
 
 const ACTIONS: Record<string, SwapResponse> = {
@@ -73,6 +74,20 @@ async function onCardAction(p: CardActionPayload) {
   }
 }
 
+/**
+ * approval_instance (v1 event): only queue a status check for an instance we created. The
+ * worker reads the real status from Feishu, so a forged or stale event can't change anything.
+ */
+async function onApprovalEvent(event: Record<string, unknown> | undefined) {
+  const instanceCode = typeof event?.instance_code === 'string' ? event.instance_code : ''
+  if (!instanceCode) return
+  const [req] = await db
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(eq(approvalRequests.instanceCode, instanceCode))
+  if (req) await db.transaction((tx) => enqueue(tx, 'approval.sync', { instanceCode }))
+}
+
 export async function handleFeishuWebhook(request: Request): Promise<Response> {
   const raw = await request.text()
   const parsed = parseWebhook(raw, request.headers, {
@@ -87,6 +102,11 @@ export async function handleFeishuWebhook(request: Request): Promise<Response> {
   switch (parsed.eventType) {
     case 'card.action.trigger':
       return Response.json(await onCardAction(parsed.payload))
+    case 'event_callback': {
+      const event = parsed.payload.event as Record<string, unknown> | undefined
+      if (event?.type === 'approval_instance') await onApprovalEvent(event)
+      return Response.json({})
+    }
     default:
       // other subscribed events (e.g. bot added) — acknowledge
       return Response.json({})

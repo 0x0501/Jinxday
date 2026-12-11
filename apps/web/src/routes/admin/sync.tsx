@@ -1,11 +1,17 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CircleAlert, Copy, Loader2, RefreshCw, RotateCcw } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { PageHeader } from '#/components/app-shell'
 import { Button } from '#/components/ui/button'
+import { Checkbox } from '#/components/ui/checkbox'
+import { Input } from '#/components/ui/input'
+import { Label } from '#/components/ui/label'
 import {
+  approvalSettingsFn,
   generateHorizonFn,
+  saveApprovalSettingsFn,
   jobsStatusFn,
   listSettings,
   retryJobFn,
@@ -173,9 +179,11 @@ function SyncPage() {
             <Item title={m.sync_step_scopes()} />
             <Item done={settings.data?.feishu.operatorConfigured} title={m.sync_step_api()} />
             <Item title={m.sync_step_publish()} />
+            <Item title={m.sync_step_approval()} />
           </ul>
         </section>
       </div>
+      <ApprovalSettings />
     </div>
   )
 }
@@ -234,5 +242,100 @@ function CopyItem({ title, value }: { title: string; value: string }) {
         </div>
       </div>
     </li>
+  )
+}
+
+type ApprovalKind = 'rest' | 'swap' | 'free_day'
+type ApprovalConfig = Awaited<ReturnType<typeof approvalSettingsFn>>
+
+function ApprovalSettings() {
+  const cfg = useQuery({ queryKey: ['admin', 'approval'], queryFn: () => approvalSettingsFn() })
+  if (!cfg.data) return null
+  return <ApprovalForm key={JSON.stringify(cfg.data)} initial={cfg.data} />
+}
+
+function approvalError(code: string) {
+  if (code === 'feishu_not_configured') return m.appr_err_unconfigured()
+  if (code.startsWith('unfillable:')) return m.appr_err_unfillable({ fields: code.slice(11) })
+  return m.appr_err_feishu({ msg: code.replace(/^feishu:/, '') })
+}
+
+function ApprovalForm({ initial }: { initial: ApprovalConfig }) {
+  const qc = useQueryClient()
+  const [enabled, setEnabled] = useState(initial.enabled)
+  const [codes, setCodes] = useState(initial.codes)
+  const [errors, setErrors] = useState<Partial<Record<ApprovalKind, string>>>({})
+  const save = useMutation({
+    mutationFn: () => saveApprovalSettingsFn({ data: { enabled, codes } }),
+    onSuccess: (r) => {
+      if (!r.ok) return setErrors(r.errors)
+      setErrors({})
+      toast.success(m.appr_saved())
+      qc.invalidateQueries({ queryKey: ['admin', 'approval'] })
+    },
+    onError: (e) => toast.error(errorText(e)),
+  })
+  const rows: { kind: ApprovalKind; title: string; sub: string }[] = [
+    { kind: 'rest', title: m.appr_rest(), sub: m.appr_rest_sub() },
+    { kind: 'swap', title: m.appr_swap(), sub: m.appr_swap_sub() },
+    { kind: 'free_day', title: m.appr_free(), sub: m.appr_free_sub() },
+  ]
+  return (
+    <section className="mt-8 rounded-xl border bg-card">
+      <div className="border-b px-4 py-3">
+        <h2 className="text-sm font-semibold">{m.appr_title()}</h2>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{m.appr_sub()}</p>
+      </div>
+      <form
+        className="space-y-5 p-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <Label className="flex w-fit items-center gap-2 font-normal">
+          <Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(v === true)} />
+          {m.appr_enable()}
+        </Label>
+        <ul className="divide-y rounded-lg border">
+          {rows.map((row) => (
+            <li
+              key={row.kind}
+              className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-8"
+            >
+              <div>
+                <Label htmlFor={`appr-${row.kind}`} className="font-medium">
+                  {row.title}
+                </Label>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">{row.sub}</p>
+              </div>
+              <div>
+                <Input
+                  id={`appr-${row.kind}`}
+                  value={codes[row.kind] ?? ''}
+                  disabled={!enabled}
+                  placeholder={m.appr_code_ph()}
+                  aria-invalid={Boolean(errors[row.kind])}
+                  onChange={(e) => setCodes({ ...codes, [row.kind]: e.target.value || null })}
+                />
+                {errors[row.kind] ? (
+                  <p className="mt-1.5 text-[13px] text-destructive">
+                    {approvalError(errors[row.kind]!)}
+                  </p>
+                ) : initial.names[row.kind] && codes[row.kind] === initial.codes[row.kind] ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                    <CheckCircle2 className="size-3.5 text-rest-ink" /> {initial.names[row.kind]}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="max-w-[70ch] text-[13px] text-muted-foreground">{m.appr_help()}</p>
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending && <Loader2 className="animate-spin" />} {m.appr_save()}
+        </Button>
+      </form>
+    </section>
   )
 }

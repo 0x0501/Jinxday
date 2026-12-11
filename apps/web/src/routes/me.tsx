@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isoWeekday, weekDates, type DayStatus, type ISODate } from '@jinx/core'
-import { Loader2, Undo2, Users, X } from 'lucide-react'
+import { Hourglass, Loader2, Undo2, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
@@ -20,6 +20,7 @@ import {
 import { Textarea } from '#/components/ui/textarea'
 import {
   cancelRestFn,
+  withdrawRestRequestFn,
   createSwapFn,
   getMyCalendar,
   getSessionInfo,
@@ -74,7 +75,12 @@ function MePage() {
   const rest = useMutation({
     mutationFn: (date: ISODate) => requestRestFn({ data: { date } }),
     onSuccess: (r, date) => {
-      if (r.ok) {
+      if (r.ok && r.pending) {
+        toast.success(m.me_rest_pending({ day: dayLabel(date) }), {
+          description: m.me_rest_pending_sub(),
+        })
+        refresh()
+      } else if (r.ok) {
         toast.success(m.me_rest_ok({ day: dayLabel(date) }), {
           description: r.usesBalance ? m.me_rest_ok_balance() : m.me_rest_ok_sync(),
         })
@@ -107,6 +113,15 @@ function MePage() {
     onError: (e) => toast.error(errorText(e)),
   })
 
+  const withdraw = useMutation({
+    mutationFn: (date: ISODate) => withdrawRestRequestFn({ data: { date } }),
+    onSuccess: () => {
+      toast.success(m.appr_withdrawn())
+      refresh()
+    },
+    onError: (e) => toast.error(errorText(e)),
+  })
+
   // fixed-weekend staff have no stored schedule: Mon–Fri work, Sat–Sun rest
   const stored = cal.data?.days ?? {}
   const days: Record<string, DayStatus | undefined> = isFlex
@@ -115,6 +130,7 @@ function MePage() {
         grid.days.map((d) => [d, stored[d] ?? (isoWeekday(d) >= 6 ? 'rest' : 'work')]),
       )
   const freeByDate = new Map((cal.data?.freeDays ?? []).map((f) => [f.date, f.reason]))
+  const pendingRest = new Set(cal.data?.pendingRest ?? [])
   const sel = ui.selected
   const allowed = session.policy?.allowedRestWeekdays ?? []
 
@@ -125,12 +141,14 @@ function MePage() {
       isFlex={isFlex}
       isPast={sel < session.today}
       weekdayAllowed={allowed.includes(isoWeekday(sel))}
-      restsThisWeek={weekDates(sel).filter((d) => days[d] === 'rest').length}
+      restsThisWeek={weekDates(sel).filter((d) => days[d] === 'rest' || pendingRest.has(d)).length}
+      pending={pendingRest.has(sel)}
       freeReason={freeByDate.get(sel)}
       deptName={session.department?.name ?? ''}
       staffing={cal.data?.staffing[sel]}
-      busy={rest.isPending || cancel.isPending}
+      busy={rest.isPending || cancel.isPending || withdraw.isPending}
       onRest={() => rest.mutate(sel)}
+      onWithdraw={() => withdraw.mutate(sel)}
       onCancel={() => cancel.mutate(sel)}
       onClose={() => ui.select(null)}
     />
@@ -159,9 +177,14 @@ function MePage() {
               onSelect={(d) => ui.select(d === sel ? null : d)}
               dayClassName={(d) => {
                 const s = days[d]
-                return s
-                  ? cn(statusCell[s], 'hover:brightness-[0.97] dark:hover:brightness-110')
-                  : 'bg-muted/40 hover:bg-muted'
+                return cn(
+                  s
+                    ? cn(statusCell[s], 'hover:brightness-[0.97] dark:hover:brightness-110')
+                    : 'bg-muted/40 hover:bg-muted',
+                  // waiting for approval: still a workday, marked with a dashed outline
+                  pendingRest.has(d) &&
+                    'outline-1 -outline-offset-2 outline-rest-ink outline-dashed',
+                )
               }}
               renderDay={(d) => {
                 const s = days[d]
@@ -172,7 +195,19 @@ function MePage() {
                   <>
                     <span className="mt-auto flex items-end justify-between gap-0.5">
                       <span className="text-[11px] font-semibold sm:text-xs">
-                        {s ? statusShort(s) : ''}
+                        {pendingRest.has(d) ? (
+                          <span className="text-rest-ink" title={m.appr_pending()}>
+                            <Hourglass
+                              className="size-3.5 sm:hidden"
+                              aria-label={m.appr_pending()}
+                            />
+                            <span className="hidden sm:inline">{m.appr_pending_short()}</span>
+                          </span>
+                        ) : s ? (
+                          statusShort(s)
+                        ) : (
+                          ''
+                        )}
                       </span>
                       {isFlex && tight && (
                         <span
@@ -274,8 +309,11 @@ function DayPanel(p: {
   freeReason?: string
   deptName: string
   staffing?: { onDuty: number; min: number }
+  /** a rest request for this day is waiting for approval */
+  pending: boolean
   busy: boolean
   onRest: () => void
+  onWithdraw: () => void
   onCancel: () => void
   onClose: () => void
 }) {
@@ -310,12 +348,17 @@ function DayPanel(p: {
             })}
           </li>
         )}
+        {p.pending && <li className="text-foreground">{m.appr_pending_note()}</li>}
         {p.isFlex && <li>{m.me_this_week({ n: String(p.restsThisWeek) })}</li>}
         {p.isPast && <li>{m.me_past()}</li>}
       </ul>
       {p.isFlex && !p.isPast && s !== 'free' && (
         <div className="mt-4 flex gap-2">
-          {s === 'rest' ? (
+          {p.pending ? (
+            <Button variant="outline" className="flex-1" disabled={p.busy} onClick={p.onWithdraw}>
+              <Undo2 /> {m.appr_withdraw()}
+            </Button>
+          ) : s === 'rest' ? (
             <Button variant="outline" className="flex-1" disabled={p.busy} onClick={p.onCancel}>
               <Undo2 /> {m.me_back_to_work()}
             </Button>
