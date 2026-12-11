@@ -439,5 +439,6 @@
   "appr_actions": "需要审批的操作",
   "appr_err_no_code": "请填写审批流程 Code",
   "appr_err_no_actions": "请至少勾选一项操作",
-  "appr_err_no_type_field": "请在表单中添加单选控件「申请类型」，选项为休息、福利假和换休，流程才能区分不同申请"
+  "appr_err_no_type_field": "请在表单中添加单选控件「申请类型」，选项为休息、福利假和换休，流程才能区分不同申请",
+  "sync_fill_none": "未来的日子都已排班，无需补全"
 }

@@ -52,7 +52,11 @@ function SyncPage() {
     mutationFn: () => generateHorizonFn(),
     onSuccess: (r) =>
       toast.success(
-        r.generated === 1 ? m.sync_fill_ok_one() : m.sync_fill_ok({ n: String(r.generated) }),
+        r.generated === 0
+          ? m.sync_fill_none()
+          : r.generated === 1
+            ? m.sync_fill_ok_one()
+            : m.sync_fill_ok({ n: String(r.generated) }),
         { description: m.sync_fill_sent({ n: String(r.synced) }) },
       ),
     onError: (e) => toast.error(errorText(e)),

@@ -439,5 +439,6 @@
   "appr_actions": "Send through approval",
   "appr_err_no_code": "Paste the workflow code",
   "appr_err_no_actions": "Tick at least one action",
-  "appr_err_no_type_field": "Add a single-choice field 申请类型 with the options 休息, 福利假 and 换休 so the workflow can tell requests apart"
+  "appr_err_no_type_field": "Add a single-choice field 申请类型 with the options 休息, 福利假 and 换休 so the workflow can tell requests apart",
+  "sync_fill_none": "Every upcoming day already has a schedule"
 }
