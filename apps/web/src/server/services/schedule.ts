@@ -546,6 +546,22 @@ export async function respondSwap(swapId: string, actorEmployeeId: string, respo
         ),
       )
     await finalizeSwap(tx, swap.id, 'accepted')
+    // with swap approval on, file an auto-approved notice for the officers; the swap is already
+    // done, so nothing about that submission can block or undo it
+    const swapCode = await approvalCodeFor(tx, 'swap')
+    if (swapCode) {
+      const back = plan.exchangedDate
+        ? `，${dateLabel(plan.exchangedDate)} 由${tgt.employee.name}休息`
+        : ''
+      await submitApproval(tx, {
+        kind: 'swap',
+        approvalCode: swapCode,
+        employeeId: swap.requesterId,
+        date: swap.date,
+        swapId: swap.id,
+        reason: `${tgt.employee.name}当天改为上班${back}`,
+      })
+    }
     for (const o of others)
       if (o.id !== swap.id) await finalizeSwap(tx, o.id, 'failed', '对方已与其他同事换休')
     return {

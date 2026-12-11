@@ -251,6 +251,15 @@ async function scheduleChanged(job: JobRow) {
 
 // ───────────── approvals ─────────────
 
+/**
+ * Worth retrying: network failures, rate limiting (99991400), Feishu server errors (1395001)
+ * and HTTP 5xx bodies. Any other Feishu code means the request itself is wrong.
+ */
+function transient(e: unknown) {
+  if (!(e instanceof FeishuApiError)) return true
+  return e.code === 99991400 || e.code === 1395001 || (e.code >= 500 && e.code < 600)
+}
+
 const APPROVAL_TEXT = {
   rest: (name: string, day: string, reason: string | null) =>
     `${name} 申请 ${day} 休息${reason ? `（${reason}）` : ''}。由 Jinx Day 提交，通过后排班自动改为休息。`,
@@ -299,9 +308,12 @@ async function approvalSubmit(job: JobRow) {
   try {
     def = await feishu.approval.getDefinition(req.approvalCode)
   } catch (e) {
-    if (e instanceof FeishuApiError && e.code < 500) {
-      await failApproval(req, `找不到审批流程（${e.code}），可能已被删除或停用。`)
-      return done([job.id], e.message)
+    if (!transient(e)) {
+      await failApproval(
+        req,
+        `找不到审批流程（${(e as FeishuApiError).code}），可能已被删除或停用。`,
+      )
+      return done([job.id], (e as Error).message)
     }
     throw e
   }
@@ -334,9 +346,9 @@ async function approvalSubmit(job: JobRow) {
       await failApproval(req, '审批可能已提交过但未能确认，请在飞书审批中查看。')
       return done([job.id], e.message)
     }
-    if (e instanceof FeishuApiError && e.code < 500 && e.code !== 99991400) {
-      await failApproval(req, `飞书拒绝了这次审批提交（${e.code}）。`)
-      return done([job.id], e.message)
+    if (!transient(e)) {
+      await failApproval(req, `飞书拒绝了这次审批提交（${(e as FeishuApiError).code}）。`)
+      return done([job.id], (e as Error).message)
     }
     throw e
   }
@@ -354,7 +366,7 @@ async function approvalCancel(job: JobRow) {
     await done([job.id])
   } catch (e) {
     // e.g. the definition doesn't allow withdrawing: Jinx Day already ignores the request
-    if (e instanceof FeishuApiError && e.code < 500) return done([job.id], e.message)
+    if (!transient(e)) return done([job.id], (e as Error).message)
     throw e
   }
 }
