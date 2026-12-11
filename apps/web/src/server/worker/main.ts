@@ -1,5 +1,5 @@
 import { expireStaleSwaps, generateHorizon } from '../services/schedule'
-import { tick } from './process'
+import { pruneJobs, tick } from './process'
 
 const POLL_MS = Number(process.env.WORKER_POLL_MS ?? 2000)
 const HOUSEKEEPING_MS = 15 * 60_000
@@ -9,8 +9,11 @@ let stopping = false
 async function housekeeping() {
   const created = await generateHorizon()
   const expired = await expireStaleSwaps()
-  if (created || expired)
-    console.log(`[worker] housekeeping: generated ${created} cells, expired ${expired} swaps`)
+  const pruned = await pruneJobs()
+  if (created || expired || pruned)
+    console.log(
+      `[worker] housekeeping: generated ${created} cells, expired ${expired} swaps, pruned ${pruned} old jobs`,
+    )
 }
 
 async function loop() {

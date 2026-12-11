@@ -245,6 +245,25 @@ const HANDLERS: Record<Exclude<JobKind, 'feishu.sync'>, (j: JobRow) => Promise<v
 }
 
 /** Process one round of due jobs. Returns how many were claimed. */
+const KEEP_DONE_DAYS = 30
+
+/**
+ * Delete finished jobs older than 30 days so the table doesn't grow forever. Failed jobs stay
+ * until someone retries them; recent skipped ones stay because the sync page reports them.
+ */
+export async function pruneJobs(): Promise<number> {
+  const rows = await db
+    .delete(jobs)
+    .where(
+      and(
+        eq(jobs.status, 'done'),
+        lt(jobs.updatedAt, new Date(Date.now() - KEEP_DONE_DAYS * 86_400_000)),
+      ),
+    )
+    .returning({ id: jobs.id })
+  return rows.length
+}
+
 export async function tick(): Promise<number> {
   const claimed = await claim()
   if (claimed.length === 0) return 0
