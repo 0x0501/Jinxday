@@ -7,19 +7,24 @@ import { applyApproved, dateLabel, today } from './schedule'
 
 export type ApprovalKind = 'rest' | 'swap' | 'free_day'
 
-/** Feishu approval integration settings. An action uses approval when enabled and it has a code. */
+/**
+ * Feishu approval settings: one workflow for every action, told apart by its 申请类型 field.
+ * An action goes through approval when the integration is enabled and the action is ticked.
+ */
 export interface ApprovalConfig {
   enabled: boolean
-  codes: Record<ApprovalKind, string | null>
-  /** Definition names, shown in the admin settings. */
-  names: Record<ApprovalKind, string | null>
+  code: string | null
+  /** Workflow name, shown in the admin settings. */
+  name: string | null
+  actions: Record<ApprovalKind, boolean>
 }
 
 const KEY = 'approval'
 export const EMPTY_APPROVAL: ApprovalConfig = {
   enabled: false,
-  codes: { rest: null, swap: null, free_day: null },
-  names: { rest: null, swap: null, free_day: null },
+  code: null,
+  name: null,
+  actions: { rest: false, swap: false, free_day: false },
 }
 
 export async function approvalConfig(tx: DbOrTx = db): Promise<ApprovalConfig> {
@@ -37,7 +42,7 @@ export async function saveApprovalConfig(cfg: ApprovalConfig) {
 /** The definition code this action goes through, or null when it applies directly. */
 export async function approvalCodeFor(tx: DbOrTx, kind: ApprovalKind) {
   const cfg = await approvalConfig(tx)
-  return cfg.enabled ? cfg.codes[kind] : null
+  return cfg.enabled && cfg.actions[kind] ? cfg.code : null
 }
 
 /** Record a request and queue its submission to Feishu (the worker creates the instance). */

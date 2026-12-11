@@ -477,56 +477,58 @@ export const approvalSettingsFn = createServerFn({ method: 'GET' })
     return approvalConfig()
   })
 
-const approvalCode = z.string().trim().max(100).nullable()
-
 /**
- * Save the approval settings. Every code is checked against Feishu first: the definition must
- * exist and Jinx Day must be able to fill its required fields; its events are then subscribed.
+ * Save the approval settings. The workflow is checked against Feishu first: it must exist, and
+ * Jinx Day must be able to fill its form for every ticked action (including a 申请类型 option
+ * for each, when more than one action shares it); its events are then subscribed.
  */
 export const saveApprovalSettingsFn = createServerFn({ method: 'POST' })
   .middleware([adminOnly])
   .validator(
     z.object({
       enabled: z.boolean(),
-      codes: z.object({ rest: approvalCode, swap: approvalCode, free_day: approvalCode }),
+      code: z.string().trim().max(100).nullable(),
+      actions: z.object({ rest: z.boolean(), swap: z.boolean(), free_day: z.boolean() }),
     }),
   )
   .handler(async ({ data }) => {
-    const { saveApprovalConfig, EMPTY_APPROVAL } = await import('#/server/services/approval')
+    const { saveApprovalConfig } = await import('#/server/services/approval')
     const { feishu, feishuEnabled } = await import('#/server/services/feishu')
-    const { buildApprovalForm } = await import('@jinx/feishu')
+    const { buildApprovalForm, hasTypeField } = await import('@jinx/feishu')
     const { env } = await import('#/server/env')
-    type Kind = keyof typeof data.codes
-    const errors: Partial<Record<Kind, string>> = {}
-    const names = { ...EMPTY_APPROVAL.names }
-    const codes = { ...EMPTY_APPROVAL.codes }
-    for (const kind of Object.keys(data.codes) as Kind[]) {
-      const code = data.codes[kind] || null
-      codes[kind] = code
-      if (!code) continue
-      if (!feishuEnabled()) {
-        errors[kind] = 'feishu_not_configured'
-        continue
-      }
+    const code = data.code || null
+    const ticked = (Object.keys(data.actions) as (keyof typeof data.actions)[]).filter(
+      (k) => data.actions[k],
+    )
+    let name: string | null = null
+    if (data.enabled) {
+      if (!code) return { ok: false as const, error: 'no_code' }
+      if (!ticked.length) return { ok: false as const, error: 'no_actions' }
+      if (!feishuEnabled()) return { ok: false as const, error: 'feishu_not_configured' }
       try {
         const def = await feishu.approval.getDefinition(code)
-        const built = buildApprovalForm(def.widgets, {
-          date: '2026-01-01',
-          text: 'check',
-          timeZone: env.timeZone,
-        })
-        if (!built.ok) {
-          errors[kind] = `unfillable:${built.unfillable.join('、')}`
-          continue
+        // several actions in one workflow: approvers (and branches) need to tell them apart
+        if (ticked.length > 1 && !hasTypeField(def.widgets))
+          return { ok: false as const, error: 'no_type_field' }
+        const unfillable = new Set<string>()
+        for (const action of ticked) {
+          const built = buildApprovalForm(def.widgets, {
+            action,
+            date: '2026-01-01',
+            text: 'check',
+            timeZone: env.timeZone,
+          })
+          if (!built.ok) for (const f of built.unfillable) unfillable.add(f)
         }
+        if (unfillable.size)
+          return { ok: false as const, error: `unfillable:${[...unfillable].join('、')}` }
         await feishu.approval.subscribe(code)
-        names[kind] = def.name
+        name = def.name
       } catch (e) {
-        errors[kind] = `feishu:${(e as Error).message.slice(0, 200)}`
+        return { ok: false as const, error: `feishu:${(e as Error).message.slice(0, 300)}` }
       }
     }
-    if (Object.keys(errors).length) return { ok: false as const, errors }
-    const cfg = { enabled: data.enabled, codes, names }
+    const cfg = { enabled: data.enabled, code, name, actions: data.actions }
     await saveApprovalConfig(cfg)
     return { ok: true as const, config: cfg }
   })

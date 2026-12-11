@@ -321,6 +321,7 @@ async function approvalSubmit(job: JobRow) {
     throw e
   }
   const built = buildApprovalForm(def.widgets, {
+    action: req.kind,
     date: req.date,
     text: APPROVAL_TEXT[req.kind](emp.name, dateLabel(req.date), req.reason, pol?.name),
     timeZone: env.timeZone,

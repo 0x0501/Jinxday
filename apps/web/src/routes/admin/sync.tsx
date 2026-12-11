@@ -256,6 +256,9 @@ function ApprovalSettings() {
 
 function approvalError(code: string) {
   if (code === 'feishu_not_configured') return m.appr_err_unconfigured()
+  if (code === 'no_code') return m.appr_err_no_code()
+  if (code === 'no_actions') return m.appr_err_no_actions()
+  if (code === 'no_type_field') return m.appr_err_no_type_field()
   if (code.startsWith('unfillable:')) return m.appr_err_unfillable({ fields: code.slice(11) })
   return m.appr_err_feishu({ msg: code.replace(/^feishu:/, '') })
 }
@@ -263,13 +266,14 @@ function approvalError(code: string) {
 function ApprovalForm({ initial }: { initial: ApprovalConfig }) {
   const qc = useQueryClient()
   const [enabled, setEnabled] = useState(initial.enabled)
-  const [codes, setCodes] = useState(initial.codes)
-  const [errors, setErrors] = useState<Partial<Record<ApprovalKind, string>>>({})
+  const [code, setCode] = useState(initial.code ?? '')
+  const [actions, setActions] = useState(initial.actions)
+  const [error, setError] = useState<string | null>(null)
   const save = useMutation({
-    mutationFn: () => saveApprovalSettingsFn({ data: { enabled, codes } }),
+    mutationFn: () => saveApprovalSettingsFn({ data: { enabled, code: code || null, actions } }),
     onSuccess: (r) => {
-      if (!r.ok) return setErrors(r.errors)
-      setErrors({})
+      if (!r.ok) return setError(r.error)
+      setError(null)
       toast.success(m.appr_saved())
       qc.invalidateQueries({ queryKey: ['admin', 'approval'] })
     },
@@ -277,8 +281,8 @@ function ApprovalForm({ initial }: { initial: ApprovalConfig }) {
   })
   const rows: { kind: ApprovalKind; title: string; sub: string }[] = [
     { kind: 'rest', title: m.appr_rest(), sub: m.appr_rest_sub() },
-    { kind: 'swap', title: m.appr_swap(), sub: m.appr_swap_sub() },
     { kind: 'free_day', title: m.appr_free(), sub: m.appr_free_sub() },
+    { kind: 'swap', title: m.appr_swap(), sub: m.appr_swap_sub() },
   ]
   return (
     <section className="mt-8 rounded-xl border bg-card">
@@ -297,40 +301,42 @@ function ApprovalForm({ initial }: { initial: ApprovalConfig }) {
           <Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(v === true)} />
           {m.appr_enable()}
         </Label>
-        <ul className="divide-y rounded-lg border">
+        <div className="grid max-w-md gap-1.5">
+          <Label htmlFor="appr-code">{m.appr_code()}</Label>
+          <Input
+            id="appr-code"
+            value={code}
+            disabled={!enabled}
+            placeholder="68A2B8C5-FD77-…"
+            aria-invalid={Boolean(error)}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          {initial.name && code === initial.code && !error && (
+            <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+              <CheckCircle2 className="size-3.5 text-rest-ink" /> {initial.name}
+            </p>
+          )}
+        </div>
+        <fieldset disabled={!enabled} className="space-y-2 disabled:opacity-60">
+          <legend className="mb-2 text-sm font-medium">{m.appr_actions()}</legend>
           {rows.map((row) => (
-            <li
+            <Label
               key={row.kind}
-              className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-8"
+              className="flex items-start gap-3 rounded-lg border px-4 py-3 font-normal"
             >
-              <div>
-                <Label htmlFor={`appr-${row.kind}`} className="font-medium">
-                  {row.title}
-                </Label>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">{row.sub}</p>
-              </div>
-              <div>
-                <Input
-                  id={`appr-${row.kind}`}
-                  value={codes[row.kind] ?? ''}
-                  disabled={!enabled}
-                  placeholder={m.appr_code_ph()}
-                  aria-invalid={Boolean(errors[row.kind])}
-                  onChange={(e) => setCodes({ ...codes, [row.kind]: e.target.value || null })}
-                />
-                {errors[row.kind] ? (
-                  <p className="mt-1.5 text-[13px] text-destructive">
-                    {approvalError(errors[row.kind]!)}
-                  </p>
-                ) : initial.names[row.kind] && codes[row.kind] === initial.codes[row.kind] ? (
-                  <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                    <CheckCircle2 className="size-3.5 text-rest-ink" /> {initial.names[row.kind]}
-                  </p>
-                ) : null}
-              </div>
-            </li>
+              <Checkbox
+                className="mt-0.5"
+                checked={actions[row.kind]}
+                onCheckedChange={(v) => setActions({ ...actions, [row.kind]: v === true })}
+              />
+              <span className="grid gap-0.5">
+                <span className="font-medium">{row.title}</span>
+                <span className="text-[13px] leading-snug text-muted-foreground">{row.sub}</span>
+              </span>
+            </Label>
           ))}
-        </ul>
+        </fieldset>
+        {error && <p className="text-sm text-destructive">{approvalError(error)}</p>}
         <p className="max-w-[70ch] text-[13px] text-muted-foreground">{m.appr_help()}</p>
         <Button type="submit" disabled={save.isPending}>
           {save.isPending && <Loader2 className="animate-spin" />} {m.appr_save()}
