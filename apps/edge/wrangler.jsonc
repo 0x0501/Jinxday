@@ -1,0 +1,18 @@
+// Cloudflare Worker in front of Jinx Day: every request goes through Workers VPC
+// to the cloudflared tunnel on your server. Fill in the two values below, then: bun run deploy
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "jinx-day-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [
+    // your public hostname; must match DOMAIN in the server's .env
+    { "pattern": "punch.example.com", "custom_domain": true },
+  ],
+  "vpc_services": [
+    // Workers VPC → Services → your Jinx Day service → Service ID
+    { "binding": "ORIGIN", "service_id": "<YOUR_SERVICE_ID>", "remote": true },
+  ],
+  "observability": { "enabled": true },
+}

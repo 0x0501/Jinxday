@@ -3,10 +3,12 @@ FROM oven/bun:1 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/
+COPY apps/edge/package.json apps/edge/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/feishu/package.json packages/feishu/
-RUN bun install --frozen-lockfile
+# the Cloudflare Worker (apps/edge) is deployed separately; skip its toolchain
+RUN bun install --frozen-lockfile --filter '!@jinx/edge'
 COPY . .
 RUN cd apps/web && bun run build
 
