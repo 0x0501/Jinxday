@@ -140,20 +140,13 @@ function MePage() {
     <TopbarShell user={session.employee!}>
       <PageHeader
         title={m.me_title()}
-        sub={m.me_scope({
-          policy: session.policy?.name ?? m.me_unassigned(),
-          dept: session.department?.name ?? m.me_unassigned(),
-        })}
+        sub={m.me_scope({ dept: session.department?.name ?? m.me_unassigned() })}
         actions={
           cal.isFetching ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null
         }
       />
 
-      {!isFlex && (
-        <p className="mb-6 rounded-lg bg-muted px-4 py-3 text-sm">
-          {m.me_fixed_note({ policy: session.policy?.name ?? m.me_unassigned() })}
-        </p>
-      )}
+      {!isFlex && <p className="mb-6 rounded-lg bg-muted px-4 py-3 text-sm">{m.me_fixed_note()}</p>}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-6">

@@ -249,7 +249,6 @@ function Landing() {
             {(
               [
                 [m.faq_q1, m.faq_a1],
-                [m.faq_q2, m.faq_a2],
                 [m.faq_q3, m.faq_a3],
                 [m.faq_q4, m.faq_a4],
                 [m.faq_q5, m.faq_a5],
