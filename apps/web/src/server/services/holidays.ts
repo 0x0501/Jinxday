@@ -26,20 +26,28 @@ import { applyChanges, dateLabel, today, type Policy } from './schedule'
 const CALENDAR_URL = 'https://cdn.jsdelivr.net/npm/chinese-days/dist/chinese-days.json'
 
 /**
- * Download the holiday calendar and replace the stored copy. On any failure the stored copy is
- * kept, so a CDN outage never clears holidays.
+ * Download the holiday calendar and update the stored copy from today on; dates already past are
+ * never rewritten. The file is validated strictly and a bad download changes nothing, so a CDN
+ * outage or a broken release never clears or corrupts holidays.
  */
 export async function refreshCalendar(): Promise<number> {
   const res = await fetch(CALENDAR_URL, { signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw new Error(`holiday calendar: HTTP ${res.status}`)
-  const days = parseChineseDays(await res.json())
-  if (days.length < 100) throw new Error(`holiday calendar: only ${days.length} days`)
-  await db.transaction(async (tx) => {
-    await tx.delete(calendarDays)
+  const all = parseChineseDays(await res.json())
+  if (all.length < 100) throw new Error(`holiday calendar: only ${all.length} days`)
+  const now = today()
+  return db.transaction(async (tx) => {
+    const [stored] = await tx.select({ date: calendarDays.date }).from(calendarDays).limit(1)
+    // the first load takes history too, so breaks that started before today are complete
+    const days = stored ? all.filter((d) => d.date >= now) : all
+    await tx.delete(calendarDays).where(gte(calendarDays.date, now))
     for (let i = 0; i < days.length; i += 500)
-      await tx.insert(calendarDays).values(days.slice(i, i + 500))
+      await tx
+        .insert(calendarDays)
+        .values(days.slice(i, i + 500))
+        .onConflictDoNothing()
+    return days.length
   })
-  return days.length
 }
 
 export async function calendarRows(tx: DbOrTx, from: ISODate, to: ISODate): Promise<CalendarDay[]> {

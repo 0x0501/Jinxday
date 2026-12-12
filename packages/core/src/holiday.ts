@@ -83,6 +83,20 @@ export function holidayBreaks(days: CalendarDay[]): HolidayBreak[] {
 }
 
 /**
+ * China's public holidays with the most statutory days each has had (劳动节 had 3 until 2008).
+ * One-off holidays (such as 2015's Victory Day) are allowed with 1 day.
+ */
+const KNOWN_HOLIDAYS: Record<string, number> = {
+  元旦: 1,
+  春节: 4,
+  清明: 1,
+  劳动节: 3,
+  端午: 1,
+  中秋: 1,
+  国庆节: 3,
+}
+
+/**
  * Parse the calendar published by chinese-days (https://github.com/vsme/chinese-days):
  * `{ holidays: { "2027-01-01": "New Year's Day,元旦,1" }, workdays: {…} }`.
  */
@@ -95,9 +109,14 @@ export function parseChineseDays(json: unknown): CalendarDay[] {
     ['workday', data.workdays],
   ] as const) {
     for (const [date, value] of Object.entries(map)) {
+      // the file comes from a CDN: reject it whole if anything looks wrong
       const [, name, n] = value.split(',')
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) continue
-      out.push({ date, kind, name, statutoryDays: Number(n) || 1 })
+      const days = Number(n)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`bad holiday date ${date}`)
+      if (!name || name.length > 40) throw new Error(`bad holiday name ${name}`)
+      if (!Number.isInteger(days) || days < 1 || days > (KNOWN_HOLIDAYS[name] ?? 1))
+        throw new Error(`bad statutory days for ${name}: ${n}`)
+      out.push({ date, kind, name, statutoryDays: days })
     }
   }
   return out

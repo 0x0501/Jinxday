@@ -167,6 +167,11 @@ describe('holiday breaks', () => {
   })
   test('rejects data in an unexpected shape', () => {
     expect(() => parseChineseDays({ foo: 1 })).toThrow()
+    const bad = (v: string) => parseChineseDays({ holidays: { '2027-01-01': v }, workdays: {} })
+    expect(() => bad("New Year's Day,元旦,9")).toThrow()
+    expect(() => bad('Pay week,发薪周,5')).toThrow()
+    expect(bad('Victory Day,胜利纪念日,1')).toHaveLength(1)
+    expect(bad("New Year's Day,元旦,1")).toHaveLength(1)
   })
 })
 
