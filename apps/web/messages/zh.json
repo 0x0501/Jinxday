@@ -138,7 +138,7 @@
   "me_scope": "{dept}",
   "me_unassigned": "未分配",
   "me_balance": "排班调休余额",
-  "me_balance_hint": "整周未休自动 +1",
+  "me_balance_hint": "整周未休自动 +1，每年清零",
   "me_balance_na": "不适用",
   "me_overtime": "近 30 天加班",
   "me_overtime_hint": "加班调休在飞书假勤中单独计算",
@@ -450,5 +450,8 @@
   "rules_holiday_banked_desc": "员工照常按排班上班，法定假日天数加入排班调休余额，当年内可另选日子休。依法，法定假日当天上班应支付 300% 工资，改为存调休前请先与人事确认。",
   "rules_holiday_reset": "排班调休余额每年清零。",
   "rules_holiday_short_default": "节假日放假",
-  "rules_holiday_short_banked": "节假日存调休"
+  "rules_holiday_short_banked": "节假日存调休",
+  "cal_holiday": "法定节假日：{name}",
+  "cal_workday": "补班",
+  "cal_workday_sr": "{name}补班"
 }

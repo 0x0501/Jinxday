@@ -193,8 +193,12 @@ function MePage() {
                 const st = cal.data?.staffing[d]
                 const tight =
                   st && st.min > 0 && d >= session.today && s === 'work' && st.onDuty <= st.min
+                const hol = cal.data?.holidays[d]
+                // 补班 only means something to people on a fixed schedule
+                const showHol = hol && (hol.kind === 'holiday' || !isFlex)
                 return (
                   <>
+                    {showHol && <HolidayMark kind={hol.kind} name={hol.name} />}
                     <span className="mt-auto flex items-end justify-between gap-0.5">
                       <span className="text-[11px] font-semibold sm:text-xs">
                         {pendingRest.has(d) ? (
@@ -268,6 +272,26 @@ function MePage() {
         />
       )}
     </TopbarShell>
+  )
+}
+
+/** Holiday name (or 补班) in the corner of a day; a dot on phones. */
+function HolidayMark({ kind, name }: { kind: 'holiday' | 'workday'; name: string }) {
+  const label = kind === 'holiday' ? m.cal_holiday({ name }) : m.cal_workday_sr({ name })
+  return (
+    <span
+      title={label}
+      className={cn(
+        'absolute top-1 right-1 sm:top-1.5 sm:right-1.5',
+        kind === 'holiday' ? 'text-brand' : 'text-muted-foreground',
+      )}
+    >
+      <span className="block size-1.5 rounded-full bg-current sm:hidden" />
+      <span className="hidden max-w-[5em] truncate text-[10px] leading-none font-medium sm:block">
+        {kind === 'holiday' ? name : m.cal_workday()}
+      </span>
+      <span className="sr-only">{label}</span>
+    </span>
   )
 }
 

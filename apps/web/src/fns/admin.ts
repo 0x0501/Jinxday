@@ -140,6 +140,9 @@ export const adminCalendar = createServerFn({ method: 'GET' })
       freeDays: fds,
       /** Free Days waiting for approval */
       pendingFreeDays: pendingFree,
+      holidays: await (
+        await import('#/server/services/holidays')
+      ).calendarLabels(db, data.from, data.to),
       staffing,
     }
   })

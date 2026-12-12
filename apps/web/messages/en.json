@@ -138,7 +138,7 @@
   "me_scope": "{dept}",
   "me_unassigned": "Unassigned",
   "me_balance": "Rest owed",
-  "me_balance_hint": "+1 for each week worked without rest",
+  "me_balance_hint": "+1 for each week worked without rest. Starts from 0 each year.",
   "me_balance_na": "Not applicable",
   "me_overtime": "Overtime, last 30 days",
   "me_overtime_hint": "Comp leave for overtime lives in Feishu",
@@ -450,5 +450,8 @@
   "rules_holiday_banked_desc": "People work as scheduled, and the statutory days are added to their 排班调休 balance to take on other days this year. By law, work on a statutory holiday is paid at 300%; check with HR before banking it instead.",
   "rules_holiday_reset": "排班调休 balances start again from 0 each year.",
   "rules_holiday_short_default": "Holidays off",
-  "rules_holiday_short_banked": "Holidays banked"
+  "rules_holiday_short_banked": "Holidays banked",
+  "cal_holiday": "Public holiday: {name}",
+  "cal_workday": "Workday",
+  "cal_workday_sr": "Makeup workday for {name}"
 }

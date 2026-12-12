@@ -188,8 +188,12 @@ function AdminBoard() {
   const statusOf = (p: Person, d: ISODate): { status: DayStatus | undefined; staged: boolean } => {
     const k = key(p.id, d)
     if (k in b.edits) return { status: b.edits[k] ?? undefined, staged: true }
-    if (p.policyKind === 'fixed_weekend')
-      return { status: isoWeekday(d) >= 6 ? 'rest' : 'work', staged: false }
+    if (p.policyKind === 'fixed_weekend') {
+      // the public calendar: off on holidays, in on 补班 days
+      const hol = data?.holidays[d]?.kind
+      const works = hol ? hol === 'workday' : isoWeekday(d) <= 5
+      return { status: works ? 'work' : 'rest', staged: false }
+    }
     return { status: data?.cells[p.id]?.[d]?.status, staged: false }
   }
   const editable = (p: Person) => p.policyKind === 'flex_rest'
@@ -406,6 +410,7 @@ function AdminBoard() {
                         today={today}
                         freeDay={fd}
                         pendingFree={pendingFreeByDate.get(d)}
+                        holiday={data?.holidays[d]}
                         onSetFree={() => setFreeDialog(d)}
                         onRemoveFree={() => fd && removeFree.mutate(fd.id)}
                       />
@@ -579,6 +584,7 @@ function DateHeader({
   today,
   freeDay,
   pendingFree,
+  holiday,
   onSetFree,
   onRemoveFree,
 }: {
@@ -587,6 +593,7 @@ function DateHeader({
   freeDay?: { reason: string }
   /** a Free Day for this date is waiting for approval */
   pendingFree?: { reason: string | null }
+  holiday?: { kind: 'holiday' | 'workday'; name: string }
   onSetFree: () => void
   onRemoveFree: () => void
 }) {
@@ -607,7 +614,7 @@ function DateHeader({
         className={cn(
           'flex h-14 w-full min-w-10 flex-col items-center justify-center gap-0.5 px-1 outline-none hover:bg-accent/60 focus-visible:bg-accent sm:min-w-14 sm:px-1.5',
           date === today && 'text-brand',
-          isoWeekday(date) >= 6 && 'bg-muted/40',
+          (holiday ? holiday.kind === 'holiday' : isoWeekday(date) >= 6) && 'bg-muted/40',
           freeDay && 'bg-free/60',
           pendingFree && !freeDay && 'outline-1 -outline-offset-4 outline-free-ink outline-dashed',
         )}
@@ -621,6 +628,21 @@ function DateHeader({
         >
           {Number(date.slice(5, 7))}/{Number(date.slice(8))}
         </span>
+        {holiday && (
+          <span
+            className={cn(
+              'max-w-full truncate text-[10px] leading-none',
+              holiday.kind === 'holiday' ? 'text-brand' : 'text-muted-foreground',
+            )}
+            title={
+              holiday.kind === 'holiday'
+                ? m.cal_holiday({ name: holiday.name })
+                : m.cal_workday_sr({ name: holiday.name })
+            }
+          >
+            {holiday.kind === 'holiday' ? holiday.name : m.cal_workday()}
+          </span>
+        )}
       </button>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
