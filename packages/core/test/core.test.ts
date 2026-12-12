@@ -93,6 +93,21 @@ describe('ledger', () => {
 })
 
 describe('ledger year', () => {
+  test("rest booked in next year's weeks is limited by next year's balance", () => {
+    const base = { policyStart: '2026-06-01', today: '2026-12-20', restDaysPerWeek: 1 }
+    // one rest in the week of 2027-01-04 is the weekly rest: nothing to spare for a second
+    const one = computeLedger({ ...base, year: 2027, restDates: ['2027-01-05'], adjustments: [] })
+    expect(one.available).toBe(0)
+    // a 2027 credit pays for one extra
+    const credited = computeLedger({
+      ...base,
+      year: 2027,
+      restDates: ['2027-01-05', '2027-01-06'],
+      adjustments: [{ days: 1, date: '2027-01-04' }],
+    })
+    expect(credited.available).toBe(0)
+    expect(credited.settled).toBe(0)
+  })
   test('a week belongs to the year of its Thursday', () => {
     expect(weekYear('2026-12-28')).toBe(2026) // Thu 2026-12-31
     expect(weekYear('2027-01-03')).toBe(2026)

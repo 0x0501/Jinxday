@@ -9,6 +9,7 @@ import {
   validateRestRequest,
   weekDates,
   weekStart,
+  weekYear,
   addDays,
   type DayChange,
   type DayStatus,
@@ -138,7 +139,8 @@ export async function departmentDay(tx: DbOrTx, departmentId: string | null, dat
     }))
 }
 
-export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null) {
+/** 排班调休 balance for this year, or for `year` (next year: its credits less extra rest booked). */
+export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null, year?: number) {
   if (!policy || policy.kind !== 'flex_rest') return null
   const since = emp.policySince ?? today()
   const rests = await tx
@@ -161,6 +163,7 @@ export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null
     restDaysPerWeek: policy.restDaysPerWeek,
     restDates: rests.map((r) => r.date),
     adjustments: adj,
+    year,
   })
 }
 
@@ -256,7 +259,8 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
       weekOf(tx, employeeId, date),
       departmentDay(tx, employee.departmentId, date),
       minOnDutyFor(tx, employee.departmentId, date),
-      ledgerFor(tx, employee, policy),
+      // a rest in a week of next year draws on next year's balance
+      ledgerFor(tx, employee, policy, weekYear(date)),
       calendarFor(tx, date, date),
     ])
     // rest days waiting for approval hold their slot: count them in the quota and the headcount

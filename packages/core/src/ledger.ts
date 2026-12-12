@@ -22,6 +22,11 @@ export interface LedgerInput {
   restDates: ISODate[]
   /** Adjustments in days (+ grants, − deductions), with the date each takes effect. */
   adjustments: { days: number; date: ISODate }[]
+  /**
+   * The year to work out (default: this one). For next year nothing is settled yet, so the
+   * balance is its credits minus the extra rest already booked in its weeks.
+   */
+  year?: number
 }
 
 export interface WeekLedger {
@@ -58,7 +63,7 @@ export function firstWeekOfYear(year: number): ISODate {
 
 export function computeLedger(input: LedgerInput): LedgerResult {
   const currentWeek = weekStart(input.today)
-  const year = weekYear(input.today)
+  const year = input.year ?? weekYear(input.today)
   const policyWeek = firstCountedWeek(input.policyStart)
   const yearWeek = firstWeekOfYear(year)
   const firstWeek = policyWeek > yearWeek ? policyWeek : yearWeek

@@ -1,6 +1,7 @@
 import {
   addDays,
   companyCalendar,
+  firstWeekOfYear,
   holidayBreaks,
   parseChineseDays,
   weekStart,
@@ -74,6 +75,17 @@ function horizonEnd(p: Policy) {
   return addDays(weekStart(today()), p.horizonWeeks * 7 - 1)
 }
 
+/**
+ * When a break's credit counts. `default`: the break's first day, so the credit falls in the same
+ * year as the rest days of the break it pays for. `banked`: no earlier than the first week of the
+ * year the break ends in, so a credit for 元旦 isn't wiped by the reset days after it arrives.
+ */
+function creditDate(b: HolidayBreak, mode: 'default' | 'banked'): ISODate {
+  if (mode === 'default') return b.start
+  const yearStart = firstWeekOfYear(Number(b.end.slice(0, 4)))
+  return yearStart > b.start ? yearStart : b.start
+}
+
 const rangeLabel = (b: HolidayBreak) =>
   b.start === b.end ? dateLabel(b.start) : `${dateLabel(b.start)} – ${dateLabel(b.end)}`
 
@@ -121,6 +133,8 @@ export async function applyHolidays(policyId?: string) {
           )
 
       for (const b of breaks) {
+        const mode = p.holidayMode as 'default' | 'banked'
+        const effectiveOn = creditDate(b, mode)
         const fresh = await tx
           .insert(ledgerAdjustments)
           .values(
@@ -128,12 +142,22 @@ export async function applyHolidays(policyId?: string) {
               employeeId,
               days: b.statutoryDays,
               reason: `${b.name}法定假日`,
-              effectiveOn: b.start,
+              effectiveOn,
               holidayStart: b.start,
             })),
           )
           .onConflictDoNothing()
           .returning({ employeeId: ledgerAdjustments.employeeId })
+        // credits given under the other mode move to this mode's date
+        await tx
+          .update(ledgerAdjustments)
+          .set({ effectiveOn })
+          .where(
+            and(
+              inArray(ledgerAdjustments.employeeId, members),
+              eq(ledgerAdjustments.holidayStart, b.start),
+            ),
+          )
         credited += fresh.length
         for (const { employeeId } of fresh)
           await enqueue(tx, 'notify.text', {
@@ -142,7 +166,7 @@ export async function applyHolidays(policyId?: string) {
             content:
               p.holidayMode === 'default'
                 ? `${rangeLabel(b)} 放假 ${b.dates.length} 天。其中 ${b.statutoryDays} 天是法定假日，已加入你的排班调休余额；其余的日子算作每周休息。`
-                : `${rangeLabel(b)} 照常按排班上班。${b.statutoryDays} 天法定假日已加入你的排班调休余额，今年内可以选别的日子休。`,
+                : `${rangeLabel(b)} 照常按排班上班。${b.statutoryDays} 天法定假日已加入你的排班调休余额，${effectiveOn > b.start ? `${dateLabel(effectiveOn)} 起、` : ''}${effectiveOn.slice(0, 4)} 年内可以选别的日子休。`,
             template: 'green',
           })
         if (p.holidayMode === 'default') changed += await restOnBreak(tx, members, b, now, end)
