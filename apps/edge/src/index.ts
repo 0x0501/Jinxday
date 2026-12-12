@@ -14,7 +14,12 @@ export default {
     if (ip) headers.set('x-forwarded-for', ip)
     headers.set('x-forwarded-proto', 'https')
     try {
-      return await env.ORIGIN.fetch(new Request(request, { headers, redirect: 'manual' }))
+      // the service exposes the app's plain HTTP port; Workers VPC picks the port by URL scheme
+      const url = new URL(request.url)
+      url.protocol = 'http:'
+      return await env.ORIGIN.fetch(
+        new Request(url, new Request(request, { headers, redirect: 'manual' })),
+      )
     } catch (error) {
       console.error('origin unreachable', error)
       return new Response('Jinx Day is unreachable right now. Try again in a minute.', {
