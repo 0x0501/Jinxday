@@ -66,8 +66,9 @@ The compose file doesn't run `cloudflared`; you install it on the server yoursel
    **Create a tunnel** → **Cloudflared**. Follow the install command it shows for your server's OS,
    so `cloudflared` runs on the host as a service. No public hostname is needed.
 3. **Create a VPC service**: Cloudflare dashboard → **Workers VPC** → **Services** → **Create**.
-   Pick the tunnel from step 2, host `localhost`, type **HTTP**, HTTP port `3000`. Copy the
-   **Service ID**.
+   Pick the tunnel from step 2, host `127.0.0.1`, type **HTTP**, HTTP port `3000`. Copy the
+   **Service ID**. Use the IP, not `localhost`: `localhost` can resolve to IPv6 `::1`, where the
+   app isn't listening.
 4. **Deploy the Worker** from a checkout of this repo:
 
    ```sh
