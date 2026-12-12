@@ -74,7 +74,8 @@ The compose file doesn't run `cloudflared`; you install it on the server yoursel
    ```sh
    bun install
    cd apps/edge
-   # in wrangler.jsonc: paste the Service ID, and set the route pattern to your hostname
+   # in wrangler.jsonc: paste the Service ID (keep the binding name ORIGIN),
+   # and set the route pattern to your hostname
    bunx wrangler login
    bun run deploy
    ```
