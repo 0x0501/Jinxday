@@ -3,8 +3,13 @@ import {
   addDays,
   canTransition,
   checkStaffing,
+  companyCalendar,
   computeLedger,
+  holidayBreaks,
   isoWeekday,
+  NO_HOLIDAYS,
+  parseChineseDays,
+  weekYear,
   planSwap,
   swapActorAllowed,
   toFeishuMonthDay,
@@ -48,8 +53,14 @@ describe('staffing', () => {
     { employeeId: 'F', policyKind: 'fixed_weekend' },
   ]
   test('fixed-weekend members count Mon–Fri only', () => {
-    expect(checkStaffing(FRI, dept, 2, ['A']).onDutyAfter).toBe(2)
-    expect(checkStaffing('2026-12-12', dept, 2, ['A']).onDutyAfter).toBe(1)
+    expect(checkStaffing(FRI, dept, 2, ['A'], NO_HOLIDAYS).onDutyAfter).toBe(2)
+    expect(checkStaffing('2026-12-12', dept, 2, ['A'], NO_HOLIDAYS).onDutyAfter).toBe(1)
+  })
+  test('fixed-weekend members are off on holidays and in on 补班 days', () => {
+    const cal = companyCalendar(parseChineseDays(CN))
+    // Fri 2027-02-05 is 春节; Sun 2027-01-31 is 补班
+    expect(checkStaffing('2027-02-05', dept, 2, ['A'], cal).onDutyAfter).toBe(1)
+    expect(checkStaffing('2027-01-31', dept, 2, ['A'], cal).onDutyAfter).toBe(2)
   })
 })
 
@@ -74,10 +85,88 @@ describe('ledger', () => {
       today: '2026-12-09',
       restDaysPerWeek: 1,
       restDates: [],
-      adjustments: [2],
+      adjustments: [{ days: 2, date: '2026-12-01' }],
     })
     expect(r.weeks.map((w) => w.weekStart)).toEqual(['2026-11-30'])
     expect(r.available).toBe(3)
+  })
+})
+
+describe('ledger year', () => {
+  test('a week belongs to the year of its Thursday', () => {
+    expect(weekYear('2026-12-28')).toBe(2026) // Thu 2026-12-31
+    expect(weekYear('2027-01-03')).toBe(2026)
+    expect(weekYear('2027-01-04')).toBe(2027)
+    expect(weekYear('2025-12-29')).toBe(2026) // Thu 2026-01-01
+  })
+  test('the balance starts at 0 each year, debts included', () => {
+    const base = { policyStart: '2026-06-01', restDaysPerWeek: 1, restDates: [] as string[] }
+    // 2026: three unused weeks and a grant; 2027 starts clean
+    const owed = computeLedger({
+      ...base,
+      today: '2027-01-13',
+      restDates: ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-05'],
+      adjustments: [
+        { days: 5, date: '2026-10-01' },
+        { days: 1, date: '2027-01-01' }, // 元旦 2027 counts in 2026: its week does
+        { days: 2, date: '2027-01-06' },
+      ],
+    })
+    expect(owed.weeks.map((w) => w.weekStart)).toEqual(['2027-01-04'])
+    expect(owed.available).toBe(2)
+    // a debt at the end of 2026 is forgiven too
+    const debt = computeLedger({
+      ...base,
+      today: '2027-01-04',
+      restDates: ['2026-12-21', '2026-12-22', '2026-12-23'],
+      adjustments: [],
+    })
+    expect(debt.available).toBe(0)
+  })
+})
+
+const CN = {
+  holidays: {
+    '2027-01-01': "New Year's Day,元旦,1",
+    '2027-01-02': "New Year's Day,元旦,1",
+    '2027-01-03': "New Year's Day,元旦,1",
+    '2027-02-05': 'Spring Festival,春节,4',
+    '2027-02-06': 'Spring Festival,春节,4',
+    '2027-02-07': 'Spring Festival,春节,4',
+    '2027-02-08': 'Spring Festival,春节,4',
+    '2027-02-09': 'Spring Festival,春节,4',
+    '2027-02-10': 'Spring Festival,春节,4',
+    '2027-02-11': 'Spring Festival,春节,4',
+    '2027-02-12': 'Spring Festival,春节,4',
+    '2027-02-13': 'Spring Festival,春节,4',
+    '2025-10-01': 'National Day,国庆节,3',
+    '2025-10-02': 'National Day,国庆节,3',
+    '2025-10-03': 'National Day,国庆节,3',
+    '2025-10-04': 'National Day,国庆节,3',
+    '2025-10-05': 'National Day,国庆节,3',
+    '2025-10-06': 'Mid-autumn Festival,中秋,1',
+    '2025-10-07': 'National Day,国庆节,3',
+    '2025-10-08': 'National Day,国庆节,3',
+  },
+  workdays: {
+    '2027-01-31': 'Spring Festival,春节,4',
+    '2027-02-14': 'Spring Festival,春节,4',
+    '2025-09-28': 'National Day,国庆节,3',
+    '2025-10-11': 'National Day,国庆节,3',
+  },
+}
+
+describe('holiday breaks', () => {
+  test('credits statutory days per break; holidays that touch share one', () => {
+    const b = holidayBreaks(parseChineseDays(CN))
+    expect(b.map((x) => [x.name, x.start, x.end, x.dates.length, x.statutoryDays])).toEqual([
+      ['国庆节、中秋', '2025-10-01', '2025-10-08', 8, 4],
+      ['元旦', '2027-01-01', '2027-01-03', 3, 1],
+      ['春节', '2027-02-05', '2027-02-13', 9, 4],
+    ])
+  })
+  test('rejects data in an unexpected shape', () => {
+    expect(() => parseChineseDays({ foo: 1 })).toThrow()
   })
 })
 
@@ -97,6 +186,7 @@ describe('rest request', () => {
     ownWeek: week({}),
     availableBalance: 0,
     minOnDuty: 2,
+    calendar: NO_HOLIDAYS,
   }
   test('understaffed returns swap candidates', () => {
     const d = validateRestRequest({

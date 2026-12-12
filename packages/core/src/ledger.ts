@@ -7,6 +7,10 @@ import { addDays, weekStart, type ISODate } from './date'
  * `restDaysPerWeek − restDaysTaken` (can be negative when they used comp rest).
  * Free Days are a company perk and do NOT count as rest taken.
  *
+ * The balance starts at 0 each year: only weeks and adjustments of the current year count. A
+ * week belongs to the year its Thursday falls in (ISO weeks), so a week across New Year is
+ * counted once, whole.
+ *
  * Overtime comp leave (加班调休) is intentionally NOT part of this ledger — it lives in Feishu.
  */
 export interface LedgerInput {
@@ -16,8 +20,8 @@ export interface LedgerInput {
   restDaysPerWeek: number
   /** All dates with status `rest` (any week). */
   restDates: ISODate[]
-  /** Manual admin adjustments in days (+ grants, − deductions). */
-  adjustments: number[]
+  /** Adjustments in days (+ grants, − deductions), with the date each takes effect. */
+  adjustments: { days: number; date: ISODate }[]
 }
 
 export interface WeekLedger {
@@ -42,9 +46,22 @@ export function firstCountedWeek(policyStart: ISODate): ISODate {
   return ws === policyStart ? ws : addDays(ws, 7)
 }
 
+/** The year a week belongs to: the year of its Thursday. */
+export function weekYear(date: ISODate): number {
+  return Number(addDays(weekStart(date), 3).slice(0, 4))
+}
+
+/** Monday of the first week of `year` (the week containing 4 January). */
+export function firstWeekOfYear(year: number): ISODate {
+  return weekStart(`${year}-01-04`)
+}
+
 export function computeLedger(input: LedgerInput): LedgerResult {
   const currentWeek = weekStart(input.today)
-  const firstWeek = firstCountedWeek(input.policyStart)
+  const year = weekYear(input.today)
+  const policyWeek = firstCountedWeek(input.policyStart)
+  const yearWeek = firstWeekOfYear(year)
+  const firstWeek = policyWeek > yearWeek ? policyWeek : yearWeek
   const restsByWeek = new Map<ISODate, number>()
   for (const d of input.restDates) {
     const ws = weekStart(d)
@@ -62,10 +79,13 @@ export function computeLedger(input: LedgerInput): LedgerResult {
 
   let committedExtra = 0
   for (const [ws, rests] of restsByWeek) {
-    if (ws >= currentWeek) committedExtra += Math.max(0, rests - input.restDaysPerWeek)
+    if (ws >= currentWeek && weekYear(ws) === year)
+      committedExtra += Math.max(0, rests - input.restDaysPerWeek)
   }
 
-  const adjustments = input.adjustments.reduce((a, b) => a + b, 0)
+  const adjustments = input.adjustments
+    .filter((a) => weekYear(a.date) === year)
+    .reduce((sum, a) => sum + a.days, 0)
   return {
     settled,
     adjustments,

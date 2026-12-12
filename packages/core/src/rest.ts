@@ -1,4 +1,5 @@
 import { isoWeekday, weekDates, weekStart, type ISODate } from './date'
+import type { CompanyCalendar } from './holiday'
 import { checkStaffing, type StaffingCheck } from './staffing'
 import type { DayStatus, MemberDay, PolicyRules } from './types'
 
@@ -26,6 +27,7 @@ export interface RestRequestInput {
   /** Everyone in the requester's department (incl. requester) with their status on `date`. */
   department: MemberDay[]
   minOnDuty: number
+  calendar: CompanyCalendar
 }
 
 /** Candidates for a swap: same department, flex policy, already resting on `date`. */
@@ -54,7 +56,13 @@ export function validateRestRequest(input: RestRequestInput): RestDecision {
     return { ok: false, code: 'no_balance', restsThisWeek, available: input.availableBalance }
   }
 
-  const staffing = checkStaffing(date, input.department, input.minOnDuty, [input.employeeId])
+  const staffing = checkStaffing(
+    date,
+    input.department,
+    input.minOnDuty,
+    [input.employeeId],
+    input.calendar,
+  )
   if (!staffing.ok) {
     return {
       ok: false,
