@@ -34,6 +34,9 @@ export const Route = createFileRoute('/api/admin/export')({
           .from(scheduleDays)
           .where(and(gte(scheduleDays.date, from), lte(scheduleDays.date, to)))
         const cell = new Map(rows.map((r) => [`${r.employeeId}:${r.date}`, r.status]))
+        const { calendarFor } = await import('#/server/services/holidays')
+        const { isFixedWorkday } = await import('@jinx/core')
+        const calendar = await calendarFor(db, from, to)
         const dates = eachDate(from, to)
         // names come from Feishu: a leading = + - @ would run as a formula in Excel, so defuse it
         const esc = (v: unknown) => {
@@ -62,9 +65,9 @@ export const Route = createFileRoute('/api/admin/export')({
           const isFixed = p.policy?.kind === 'fixed_weekend'
           const shown = statuses.map((st, i) =>
             isFixed
-              ? new Date(`${dates[i]}T00:00:00Z`).getUTCDay() % 6 === 0
-                ? R
-                : W
+              ? isFixedWorkday(dates[i]!, calendar)
+                ? W
+                : R
               : st === 'work'
                 ? W
                 : st === 'rest'

@@ -124,13 +124,15 @@ function MePage() {
     onError: (e) => toast.error(errorText(e)),
   })
 
-  // fixed-weekend staff have no stored schedule: Mon–Fri work, Sat–Sun rest
+  // fixed-schedule staff have no stored schedule: they follow the public calendar
   const stored = cal.data?.days ?? {}
+  const fixedStatus = (d: ISODate): DayStatus => {
+    const hol = cal.data?.holidays[d]?.kind
+    return (hol ? hol === 'workday' : isoWeekday(d) <= 5) ? 'work' : 'rest'
+  }
   const days: Record<string, DayStatus | undefined> = isFlex
     ? stored
-    : Object.fromEntries(
-        grid.days.map((d) => [d, stored[d] ?? (isoWeekday(d) >= 6 ? 'rest' : 'work')]),
-      )
+    : Object.fromEntries(grid.days.map((d) => [d, stored[d] ?? fixedStatus(d)]))
   const freeByDate = new Map((cal.data?.freeDays ?? []).map((f) => [f.date, f.reason]))
   const pendingRest = new Set(cal.data?.pendingRest ?? [])
   const sel = ui.selected
