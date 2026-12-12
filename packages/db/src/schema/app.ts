@@ -23,6 +23,7 @@ export const daySource = pgEnum('day_source', [
   'swap',
   'admin',
   'free_day',
+  'holiday',
 ])
 export const employeeRole = pgEnum('employee_role', ['employee', 'admin'])
 export const swapStatus = pgEnum('swap_status', [
@@ -43,6 +44,14 @@ export const approvalStatus = pgEnum('approval_status', [
   'failed',
 ])
 export const jobStatus = pgEnum('job_status', ['pending', 'running', 'done', 'failed'])
+/**
+ * How a flexible rule treats public holidays.
+ * `off`: holidays are ordinary days. `default`: holiday breaks are rest days and their statutory
+ * days are credited, so only the statutory days are extra. `banked`: people work as scheduled and
+ * the statutory days are credited for later.
+ */
+export const holidayMode = pgEnum('holiday_mode', ['off', 'default', 'banked'])
+export const calendarDayKind = pgEnum('calendar_day_kind', ['holiday', 'workday'])
 
 /** Attendance policy ↔ Feishu attendance group. */
 export const policies = pgTable('policies', {
@@ -58,6 +67,8 @@ export const policies = pgTable('policies', {
     .notNull()
     .default(sql`'{1,2,3,4,5,6,7}'`),
   restDaysPerWeek: integer().notNull().default(1),
+  /** Public holidays (flex_rest only). */
+  holidayMode: holidayMode().notNull().default('off'),
   /** How many weeks ahead the generator pre-fills workdays. */
   horizonWeeks: integer().notNull().default(4),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
@@ -240,16 +251,38 @@ export const approvalRequests = pgTable(
   ],
 )
 
-/** Manual 排班调休 adjustments (days). */
-export const ledgerAdjustments = pgTable('ledger_adjustments', {
-  id: uuid().primaryKey().defaultRandom(),
-  employeeId: uuid()
-    .notNull()
-    .references(() => employees.id, { onDelete: 'cascade' }),
-  days: integer().notNull(),
-  reason: text().notNull(),
-  createdBy: uuid().references(() => employees.id, { onDelete: 'set null' }),
-  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+/** 排班调休 adjustments (days): made by an admin, or credited for a public holiday. */
+export const ledgerAdjustments = pgTable(
+  'ledger_adjustments',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid()
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    days: integer().notNull(),
+    reason: text().notNull(),
+    /** Counts toward this date's year; balances start at 0 each year. */
+    effectiveOn: date({ mode: 'string' })
+      .notNull()
+      .default(sql`current_date`),
+    /** First day of the holiday break this credits, so a break is credited once. */
+    holidayStart: date({ mode: 'string' }),
+    createdBy: uuid().references(() => employees.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('ledger_adjustments_holiday_uq')
+      .on(t.employeeId, t.holidayStart)
+      .where(sql`holiday_start is not null`),
+  ],
+)
+
+/** China's public holiday calendar: holidays and 补班 days, refreshed daily by the worker. */
+export const calendarDays = pgTable('calendar_days', {
+  date: date({ mode: 'string' }).primaryKey(),
+  kind: calendarDayKind().notNull(),
+  name: text().notNull(),
+  statutoryDays: integer().notNull(),
 })
 
 /** Transactional outbox: Feishu shift sync + bot notifications, processed by the worker. */

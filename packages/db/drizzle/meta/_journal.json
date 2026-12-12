@@ -15,6 +15,13 @@
       "when": 1797001265245,
       "tag": "0001_approval_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797083082438,
+      "tag": "0002_holidays",
+      "breakpoints": true
     }
   ]
 }
