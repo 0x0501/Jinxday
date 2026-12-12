@@ -160,6 +160,23 @@ Results arrive through the event right away; the worker also checks pending requ
 minutes in case an event is missed. A request approved after its date has passed changes nothing,
 and an approval revoked later (撤销) undoes the change.
 
+### Public holidays
+
+Jinx Day reads China's public holiday calendar from [chinese-days](https://github.com/vsme/chinese-days)
+once a day. Fixed-schedule staff follow it automatically: they count as off on holidays and on duty
+on 补班 days when checking the minimum on duty. Each flexible rule chooses how its members take
+holidays (**Rules → Edit → Public holidays**):
+
+| Mode | What happens |
+| --- | --- |
+| Ignore | Holidays are ordinary days. |
+| Days off | Holiday breaks become rest days. The statutory days (元旦 1, 春节 4, 劳动节 2, 国庆节 3, others 1) are added to the 排班调休 balance, and the rest of a break counts as weekly rest, so people gain exactly what fixed-schedule staff gain. |
+| Bank them | People work as scheduled, and the statutory days are added to their 排班调休 balance. |
+
+Credits arrive when a break enters the rule's pre-scheduled weeks, with a Feishu message. 排班调休
+balances start from 0 each year; a week belongs to the year its Thursday falls in. Under PRC
+labour law, work on a statutory holiday is paid at 300%, so check with HR before using Bank them.
+
 ### First run
 
 1. Open Jinx Day from the Feishu workbench and sign in. Your account must be in
