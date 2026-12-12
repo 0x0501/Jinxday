@@ -453,5 +453,10 @@
   "rules_holiday_short_banked": "Holidays banked",
   "cal_holiday": "Public holiday: {name}",
   "cal_workday": "Workday",
-  "cal_workday_sr": "Makeup workday for {name}"
+  "cal_workday_sr": "Makeup workday for {name}",
+  "adm_extra_title": "Give extra rest?",
+  "adm_extra_desc": "These people already have their full rest for that week. The extra days won't come out of their rest balance.",
+  "adm_extra_line": "already resting {days}",
+  "adm_extra_confirm": "Give extra rest",
+  "adm_extra_back": "Back"
 }

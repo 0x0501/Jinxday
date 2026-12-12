@@ -226,6 +226,51 @@ export async function applyChanges(
   await enqueue(tx, 'feishu.sync', {
     items: changes.map((c) => ({ employeeId: c.employeeId, date: c.date })),
   })
+  await settleExtraRestCredits(tx, changes, opts.source)
+}
+
+/**
+ * An extra rest day an admin gave carries a +1 credit. When the day stops being a rest day the
+ * credit goes too; when a swap moves it, the credit moves to the day the employee got instead.
+ * Becoming a Free Day keeps it: the rest comes back when the Free Day is removed.
+ */
+async function settleExtraRestCredits(
+  tx: Tx,
+  changes: {
+    employeeId: string
+    date: ISODate
+    from: DayStatus | undefined
+    to: DayStatus | null
+  }[],
+  source: DaySource,
+) {
+  const left = changes.filter((c) => c.from === 'rest' && c.to !== 'rest' && c.to !== 'free')
+  if (!left.length) return
+  const credits = await tx
+    .select()
+    .from(ledgerAdjustments)
+    .where(
+      and(
+        inArray(ledgerAdjustments.employeeId, [...new Set(left.map((c) => c.employeeId))]),
+        inArray(ledgerAdjustments.restDate, [...new Set(left.map((c) => c.date))]),
+      ),
+    )
+  for (const credit of credits) {
+    if (!left.some((c) => c.employeeId === credit.employeeId && c.date === credit.restDate))
+      continue
+    const movedTo =
+      source === 'swap'
+        ? changes.find(
+            (c) => c.employeeId === credit.employeeId && c.to === 'rest' && c.from !== 'rest',
+          )?.date
+        : undefined
+    if (movedTo)
+      await tx
+        .update(ledgerAdjustments)
+        .set({ restDate: movedTo, effectiveOn: movedTo })
+        .where(eq(ledgerAdjustments.id, credit.id))
+    else await tx.delete(ledgerAdjustments).where(eq(ledgerAdjustments.id, credit.id))
+  }
 }
 
 export type RestResult =
@@ -598,13 +643,36 @@ export interface AdminCell {
   status: DayStatus | null
 }
 
-/** Admin bulk edit (drag & drop / anchors). Notifies each affected employee once. */
-export async function adminSetDays(actorId: string, cells: AdminCell[], reason?: string | null) {
+/** A rest day an admin is about to give on top of the employee's full rest for that week. */
+export interface ExtraRest {
+  employeeId: string
+  name: string
+  date: ISODate
+  /** the employee's other rest days that week */
+  restDays: ISODate[]
+}
+
+/**
+ * Admin bulk edit (drag & drop / anchors). Notifies each affected employee once.
+ *
+ * A rest day given on top of a flexible employee's full rest for the week is an extra rest: it
+ * doesn't come out of their balance (it gets a matching +1 credit). Unless `confirmExtra`, nothing
+ * is saved when there are extra rests; they are returned for the admin to confirm.
+ */
+export async function adminSetDays(
+  actorId: string,
+  cells: AdminCell[],
+  reason?: string | null,
+  confirmExtra = false,
+) {
   return db.transaction(async (tx) => {
     const ids = [...new Set(cells.map((c) => c.employeeId))]
     const dates = cells.map((c) => c.date).toSorted()
-    if (dates.length === 0) return { changed: 0 }
-    const current = await statusesFor(tx, ids, dates[0]!, dates[dates.length - 1]!)
+    if (dates.length === 0) return { changed: 0, extra: [] as ExtraRest[] }
+    // whole weeks, to count each employee's rest days
+    const from = weekStart(dates[0]!)
+    const to = addDays(weekStart(dates[dates.length - 1]!), 6)
+    const current = await statusesFor(tx, ids, from, to)
     const changes = cells
       .map((c) => ({
         employeeId: c.employeeId,
@@ -613,22 +681,103 @@ export async function adminSetDays(actorId: string, cells: AdminCell[], reason?:
         to: c.status,
       }))
       .filter((c) => (c.from ?? null) !== c.to)
+
+    const extra = await extraRests(tx, changes, current)
+    if (extra.length && !confirmExtra) return { changed: 0, extra }
+
     await applyChanges(tx, changes, {
       source: 'admin',
       actorId,
       reason: reason ?? '管理员调整排班',
     })
+    if (extra.length)
+      await tx
+        .insert(ledgerAdjustments)
+        .values(
+          extra.map((x) => ({
+            employeeId: x.employeeId,
+            days: 1,
+            reason: `${dateLabel(x.date)} 管理员额外安排休息`,
+            effectiveOn: x.date,
+            restDate: x.date,
+            createdBy: actorId,
+          })),
+        )
+        .onConflictDoNothing()
     const byEmp = Map.groupBy(changes, (c) => c.employeeId)
     for (const [employeeId, list] of byEmp) {
+      const mine = extra.filter((x) => x.employeeId === employeeId)
+      const note = mine.length
+        ? `${mine.map((x) => dateLabel(x.date)).join('、')} 是额外安排的休息，不占用你的排班调休。`
+        : null
       await enqueue(tx, 'notify.schedule_changed', {
         employeeId,
         title: '你的排班已被管理员调整',
-        reason: reason ?? null,
+        reason: [reason, note].filter(Boolean).join('\n') || null,
         lines: list.map((c) => ({ date: c.date, from: c.from ?? null, to: c.to })),
       })
     }
-    return { changed: changes.length }
+    return { changed: changes.length, extra: [] as ExtraRest[] }
   })
+}
+
+/**
+ * Rest days in `changes` that would take a flexible employee past their weekly rest. In a week
+ * with too many, the latest new rest days are the extra ones.
+ */
+async function extraRests(
+  tx: DbOrTx,
+  changes: {
+    employeeId: string
+    date: ISODate
+    from: DayStatus | undefined
+    to: DayStatus | null
+  }[],
+  current: Map<string, Map<ISODate, DayStatus>>,
+): Promise<ExtraRest[]> {
+  const added = changes.filter((c) => c.to === 'rest' && c.from !== 'rest')
+  if (!added.length) return []
+  const people = await tx
+    .select({ id: employees.id, name: employees.name, policy: policies })
+    .from(employees)
+    .innerJoin(policies, eq(employees.policyId, policies.id))
+    .where(
+      and(
+        inArray(employees.id, [...new Set(added.map((c) => c.employeeId))]),
+        eq(policies.kind, 'flex_rest'),
+      ),
+    )
+  const out: ExtraRest[] = []
+  for (const p of people) {
+    // the week as it will be after this save
+    const after = new Map(current.get(p.id))
+    for (const c of changes)
+      if (c.employeeId === p.id) {
+        if (c.to === null) after.delete(c.date)
+        else after.set(c.date, c.to)
+      }
+    const weeks = Map.groupBy(
+      added.filter((c) => c.employeeId === p.id),
+      (c) => weekStart(c.date),
+    )
+    for (const [ws, mine] of weeks) {
+      const rests = weekDates(ws).filter((d) => after.get(d) === 'rest')
+      const over = rests.length - p.policy.restDaysPerWeek
+      if (over <= 0) continue
+      const extraDates = mine
+        .map((c) => c.date)
+        .toSorted()
+        .slice(-over)
+      for (const date of extraDates)
+        out.push({
+          employeeId: p.id,
+          name: p.name,
+          date,
+          restDays: rests.filter((d) => !extraDates.includes(d)),
+        })
+    }
+  }
+  return out.toSorted((a, b) => a.name.localeCompare(b.name) || (a.date < b.date ? -1 : 1))
 }
 
 /**

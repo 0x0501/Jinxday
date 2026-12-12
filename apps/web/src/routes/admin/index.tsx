@@ -152,11 +152,14 @@ function AdminBoard() {
   const [freeDialog, setFreeDialog] = useState<ISODate | null>(null)
   const [saveOpen, setSaveOpen] = useState(false)
 
+  // rest days the server found on top of someone's full weekly rest, awaiting the admin's OK
+  const [extra, setExtra] = useState<ExtraRest[]>([])
   const save = useMutation({
-    mutationFn: (reason: string) =>
+    mutationFn: ({ reason, confirmExtra }: { reason: string; confirmExtra?: boolean }) =>
       adminSetDaysFn({
         data: {
           reason: reason || undefined,
+          confirmExtra,
           cells: Object.entries(b.edits).map(([k, status]) => {
             const [employeeId, date] = k.split('|') as [string, ISODate]
             return { employeeId, date, status }
@@ -164,6 +167,8 @@ function AdminBoard() {
         },
       }),
     onSuccess: (r) => {
+      if (r.extra.length) return setExtra(r.extra)
+      setExtra([])
       toast.success(r.changed === 1 ? m.adm_saved_one() : m.adm_saved({ n: String(r.changed) }), {
         description: m.adm_saved_desc(),
       })
@@ -489,8 +494,13 @@ function AdminBoard() {
         <SaveDialog
           count={editsCount}
           busy={save.isPending}
-          onClose={() => setSaveOpen(false)}
-          onSave={(r) => save.mutate(r)}
+          onClose={() => {
+            setSaveOpen(false)
+            setExtra([])
+          }}
+          extra={extra}
+          onSave={(reason, confirmExtra) => save.mutate({ reason, confirmExtra })}
+          onBack={() => setExtra([])}
         />
       )}
       {freeDialog && (
@@ -914,18 +924,57 @@ const Cell = memo(function Cell(p: {
   )
 })
 
+type ExtraRest = { employeeId: string; name: string; date: ISODate; restDays: ISODate[] }
+
 function SaveDialog({
   count,
   busy,
+  extra,
   onClose,
   onSave,
+  onBack,
 }: {
   count: number
   busy: boolean
+  /** extra rest days to confirm; empty while editing the reason */
+  extra: ExtraRest[]
   onClose: () => void
-  onSave: (reason: string) => void
+  onSave: (reason: string, confirmExtra?: boolean) => void
+  onBack: () => void
 }) {
   const [reason, setReason] = useState('')
+  if (extra.length)
+    return (
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{m.adm_extra_title()}</DialogTitle>
+            <DialogDescription>{m.adm_extra_desc()}</DialogDescription>
+          </DialogHeader>
+          <ul className="divide-y rounded-lg border text-sm">
+            {extra.map((x) => (
+              <li key={`${x.employeeId}|${x.date}`} className="px-3 py-2">
+                <div className="font-medium">
+                  {x.name} · {dayLabel(x.date)}
+                </div>
+                <div className="text-muted-foreground">
+                  {m.adm_extra_line({ days: x.restDays.map(dayLabel).join('、') })}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="ghost" onClick={onBack}>
+              {m.adm_extra_back()}
+            </Button>
+            <Button disabled={busy} onClick={() => onSave(reason, true)}>
+              {busy && <Loader2 className="animate-spin" />}
+              {m.adm_extra_confirm()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">

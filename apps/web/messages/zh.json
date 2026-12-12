@@ -453,5 +453,10 @@
   "rules_holiday_short_banked": "节假日存调休",
   "cal_holiday": "法定节假日：{name}",
   "cal_workday": "补班",
-  "cal_workday_sr": "{name}补班"
+  "cal_workday_sr": "{name}补班",
+  "adm_extra_title": "额外安排休息？",
+  "adm_extra_desc": "以下员工当周的休息已经排满。额外安排的休息不占用他们的排班调休余额。",
+  "adm_extra_line": "当周已在 {days} 休息",
+  "adm_extra_confirm": "额外安排休息",
+  "adm_extra_back": "返回"
 }

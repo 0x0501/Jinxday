@@ -156,11 +156,15 @@ export const adminSetDaysFn = createServerFn({ method: 'POST' })
         .min(1)
         .max(2000),
       reason: z.string().max(200).optional(),
+      /** the admin confirmed giving extra rest days */
+      confirmExtra: z.boolean().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
     const s = await import('#/server/services/schedule')
-    return domain(() => s.adminSetDays(context.viewer.employee.id, data.cells, data.reason))
+    return domain(() =>
+      s.adminSetDays(context.viewer.employee.id, data.cells, data.reason, data.confirmExtra),
+    )
   })
 
 export const setFreeDayFn = createServerFn({ method: 'POST' })
