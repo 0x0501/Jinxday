@@ -22,6 +22,13 @@
       "when": 1797083082438,
       "tag": "0002_holidays",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797087217553,
+      "tag": "0003_extra_rest",
+      "breakpoints": true
     }
   ]
 }

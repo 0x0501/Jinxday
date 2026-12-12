@@ -1,0 +1,2 @@
+ALTER TABLE "ledger_adjustments" ADD COLUMN "rest_date" date;--> statement-breakpoint
+CREATE UNIQUE INDEX "ledger_adjustments_rest_date_uq" ON "ledger_adjustments" USING btree ("employee_id","rest_date") WHERE rest_date is not null;

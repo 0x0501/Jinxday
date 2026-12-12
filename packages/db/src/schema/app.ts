@@ -251,7 +251,10 @@ export const approvalRequests = pgTable(
   ],
 )
 
-/** 排班调休 adjustments (days): made by an admin, or credited for a public holiday. */
+/**
+ * 排班调休 adjustments (days): made by an admin, credited for a public holiday, or balancing an
+ * extra rest day an admin gave, so it doesn't come out of the employee's balance.
+ */
 export const ledgerAdjustments = pgTable(
   'ledger_adjustments',
   {
@@ -267,6 +270,8 @@ export const ledgerAdjustments = pgTable(
       .default(sql`current_date`),
     /** First day of the holiday break this credits, so a break is credited once. */
     holidayStart: date({ mode: 'string' }),
+    /** The extra rest day an admin gave; the credit goes when that day stops being a rest day. */
+    restDate: date({ mode: 'string' }),
     createdBy: uuid().references(() => employees.id, { onDelete: 'set null' }),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
@@ -274,6 +279,9 @@ export const ledgerAdjustments = pgTable(
     uniqueIndex('ledger_adjustments_holiday_uq')
       .on(t.employeeId, t.holidayStart)
       .where(sql`holiday_start is not null`),
+    uniqueIndex('ledger_adjustments_rest_date_uq')
+      .on(t.employeeId, t.restDate)
+      .where(sql`rest_date is not null`),
   ],
 )
 
