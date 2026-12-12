@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
@@ -25,10 +25,16 @@ const noStoreInDev = (): Plugin => ({
   },
 })
 
-export default defineConfig({
+/** Dev only: the public host from APP_URL (e.g. a Cloudflare tunnel), plus quick tunnels. */
+function tunnelHosts(mode: string) {
+  const url = loadEnv(mode, process.cwd(), '').APP_URL
+  const host = url ? new URL(url).hostname : null
+  return ['.trycloudflare.com', ...(host && host !== 'localhost' ? [host] : [])]
+}
+
+export default defineConfig(({ mode }) => ({
   resolve: { tsconfigPaths: true },
-  // allow the cloudflared quick tunnel host in dev
-  server: { allowedHosts: ['.trycloudflare.com', 'tunnel.example.com'] },
+  server: { allowedHosts: tunnelHosts(mode) },
   plugins: [
     noStoreInDev(),
     paraglideVitePlugin({ ...paraglideOptions, strategy: [...paraglideOptions.strategy] }),
@@ -38,4 +44,4 @@ export default defineConfig({
     // React Compiler (auto-memoization)
     babel({ presets: [reactCompilerPreset()] }),
   ],
-})
+}))
