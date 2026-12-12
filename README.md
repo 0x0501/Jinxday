@@ -90,7 +90,7 @@ down, visitors get a short 502 page.
 | `COMPOSE_PROFILES`                        | `caddy`, or empty for Option B                           |
 | `DOMAIN`                                  | Public hostname, e.g. `punch.example.com`                |
 | `CLOUDFLARE_API_TOKEN`                    | Option A only                                            |
-| `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` | Random secrets: `openssl rand -base64 32`                |
+| `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` | Random secrets: `openssl rand -hex 32`                   |
 | `FEISHU_APP_ID`, `FEISHU_APP_SECRET`      | Feishu app → 凭证与基础信息                              |
 | `FEISHU_VERIFICATION_TOKEN`               | Feishu app → 事件与回调 → 加密策略. Required             |
 | `FEISHU_ENCRYPT_KEY`                      | Optional, same page                                      |

@@ -11,7 +11,9 @@ x-app: &app
   restart: unless-stopped
   env_file: .env
   environment:
-    DATABASE_URL: postgres://jinx:${POSTGRES_PASSWORD}@postgres:5432/jinx_day
+    # the password is passed on its own, so any characters work (a URL would need them escaped)
+    DATABASE_URL: postgres://jinx@postgres:5432/jinx_day
+    PGPASSWORD: ${POSTGRES_PASSWORD}
     APP_URL: https://${DOMAIN:?set DOMAIN in .env}
   depends_on:
     migrate:
