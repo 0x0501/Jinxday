@@ -37,14 +37,14 @@ services:
   migrate:
     <<: *app
     restart: 'no'
-    command: ['bun', 'packages/db/src/migrate.ts']
+    command: ['bun', 'migrate/migrate.js']
     depends_on:
       postgres:
         condition: service_healthy
 
   web:
     <<: *app
-    command: ['bun', 'apps/web/server.prod.ts']
+    command: ['bun', 'web/server.prod.js']
     # reachable from this machine only: for your own cloudflared, or debugging
     ports:
       - 127.0.0.1:${WEB_PORT:-3000}:3000
@@ -64,7 +64,7 @@ services:
   # schedules, Feishu sync and bot notifications
   worker:
     <<: *app
-    command: ['bun', 'apps/web/src/server/worker/main.ts']
+    command: ['bun', 'worker/main.js']
 
   caddy:
     profiles: [caddy]
