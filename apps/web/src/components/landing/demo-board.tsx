@@ -1,4 +1,11 @@
-import { addDays, checkStaffing, planSwap, type DayStatus, type MemberDay } from '@jinx/core'
+import {
+  addDays,
+  checkStaffing,
+  NO_HOLIDAYS,
+  planSwap,
+  type DayStatus,
+  type MemberDay,
+} from '@jinx/core'
 import { Check, RotateCcw, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '#/components/ui/button'
@@ -51,7 +58,7 @@ export function DemoBoard() {
 
   const pick = (d: string) => {
     if (week.you![d] === 'rest') return
-    const check = checkStaffing(d, members(d), MIN, ['you'])
+    const check = checkStaffing(d, members(d), MIN, ['you'], NO_HOLIDAYS)
     if (!check.ok) {
       setState({
         kind: 'blocked',

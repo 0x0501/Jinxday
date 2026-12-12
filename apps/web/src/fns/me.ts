@@ -60,12 +60,14 @@ export const getMyCalendar = createServerFn({ method: 'GET' })
 
     // department on-duty vs minimum per day (helps employees pick a day that will be accepted)
     const staffing: Record<string, { onDuty: number; min: number }> = {}
+    const { calendarFor, calendarLabels } = await import('#/server/services/holidays')
+    const calendar = await calendarFor(db, data.from, data.to)
     if (employee.departmentId) {
       for (const d of eachDate(data.from, data.to)) {
         const members = await s.departmentDay(db, employee.departmentId, d)
         const { onDutyCount } = await import('@jinx/core')
         staffing[d] = {
-          onDuty: onDutyCount(d, members),
+          onDuty: onDutyCount(d, members, calendar),
           min: await s.minOnDutyFor(db, employee.departmentId, d),
         }
       }
@@ -97,6 +99,8 @@ export const getMyCalendar = createServerFn({ method: 'GET' })
       freeDays: fds,
       /** rest days waiting for approval; still workdays until approved */
       pendingRest: [...(pending ?? [])],
+      /** public holidays and 补班 days, by date */
+      holidays: await calendarLabels(db, data.from, data.to),
       staffing,
       ledger: ledger && {
         available: ledger.available,

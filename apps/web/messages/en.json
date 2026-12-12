@@ -440,5 +440,15 @@
   "appr_err_no_code": "Paste the workflow code",
   "appr_err_no_actions": "Tick at least one action",
   "appr_err_no_type_field": "Add a single-choice field 申请类型 with the options 休息, 福利假 and 换休 so the workflow can tell requests apart",
-  "sync_fill_none": "Every upcoming day already has a schedule"
+  "sync_fill_none": "Every upcoming day already has a schedule",
+  "rules_holiday": "Public holidays",
+  "rules_holiday_off": "Ignore",
+  "rules_holiday_default": "Days off",
+  "rules_holiday_banked": "Bank them",
+  "rules_holiday_off_desc": "Holidays are ordinary days, and people pick their rest days as usual.",
+  "rules_holiday_default_desc": "Holiday breaks become rest days. The statutory days (元旦 1, 春节 4, 劳动节 2, 国庆节 3, others 1) are added to everyone's 排班调休 balance, and the rest of a break counts as weekly rest. Like fixed-schedule staff, people gain only the statutory days.",
+  "rules_holiday_banked_desc": "People work as scheduled, and the statutory days are added to their 排班调休 balance to take on other days this year. By law, work on a statutory holiday is paid at 300%; check with HR before banking it instead.",
+  "rules_holiday_reset": "排班调休 balances start again from 0 each year.",
+  "rules_holiday_short_default": "Holidays off",
+  "rules_holiday_short_banked": "Holidays banked"
 }

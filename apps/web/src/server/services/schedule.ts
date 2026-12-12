@@ -34,6 +34,7 @@ import {
 import { and, asc, eq, gte, inArray, isNull, lte, lt, sql } from 'drizzle-orm'
 import { env } from '../env'
 import { approvalCodeFor, pendingRests, submitApproval, withPending } from './approval'
+import { calendarFor } from './holidays'
 import { enqueue } from './jobs'
 
 export class DomainError extends Error {
@@ -50,7 +51,7 @@ export const today = () => todayIn(env.timeZone)
 
 export type Employee = typeof employees.$inferSelect
 export type Policy = typeof policies.$inferSelect
-type DaySource = 'generated' | 'employee' | 'swap' | 'admin' | 'free_day'
+type DaySource = (typeof scheduleDays.$inferSelect)['source']
 
 const STATUS_ZH: Record<DayStatus, string> = { work: '上班', rest: '休息', free: '公司福利假' }
 export const statusZh = (s: DayStatus | null | undefined) => (s ? STATUS_ZH[s] : '未排班')
@@ -151,7 +152,7 @@ export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null
       ),
     )
   const adj = await tx
-    .select({ days: ledgerAdjustments.days })
+    .select({ days: ledgerAdjustments.days, date: ledgerAdjustments.effectiveOn })
     .from(ledgerAdjustments)
     .where(eq(ledgerAdjustments.employeeId, emp.id))
   return computeLedger({
@@ -159,7 +160,7 @@ export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null
     today: today(),
     restDaysPerWeek: policy.restDaysPerWeek,
     restDates: rests.map((r) => r.date),
-    adjustments: adj.map((a) => a.days),
+    adjustments: adj,
   })
 }
 
@@ -251,11 +252,12 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
     if (!policy) return { ok: false, code: 'not_flex_policy', message: REJECT_MSG.not_flex_policy! }
     await lockDeptDate(tx, employee.departmentId, date)
     const days = weekDates(date)
-    const [savedWeek, dept, minOnDuty, ledger] = await Promise.all([
+    const [savedWeek, dept, minOnDuty, ledger, calendar] = await Promise.all([
       weekOf(tx, employeeId, date),
       departmentDay(tx, employee.departmentId, date),
       minOnDutyFor(tx, employee.departmentId, date),
       ledgerFor(tx, employee, policy),
+      calendarFor(tx, date, date),
     ])
     // rest days waiting for approval hold their slot: count them in the quota and the headcount
     const pending = await pendingRests(
@@ -292,6 +294,7 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
       availableBalance: ledger?.available ?? 0,
       department: dept,
       minOnDuty,
+      calendar,
     })
     if (!decision.ok) {
       const base = {

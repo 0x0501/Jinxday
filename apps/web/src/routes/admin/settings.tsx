@@ -129,6 +129,13 @@ function cycleText(p: Policy) {
     : m.rules_fixed_cycle()
 }
 
+function holidayText(p: Policy) {
+  if (p.kind !== 'flex_rest' || p.holidayMode === 'off') return null
+  return p.holidayMode === 'default'
+    ? m.rules_holiday_short_default()
+    : m.rules_holiday_short_banked()
+}
+
 function daysText(p: Policy) {
   if (p.kind !== 'flex_rest') return '—'
   if (p.allowedRestWeekdays.length === 7) return m.rules_any_day()
@@ -215,9 +222,14 @@ function RulesTable({
                 {cycleText(p)}
                 {p.kind === 'flex_rest' && (
                   <div className="text-xs text-muted-foreground">
-                    {p.horizonWeeks === 1
-                      ? m.rules_weeks_one()
-                      : m.rules_weeks({ n: String(p.horizonWeeks) })}
+                    {[
+                      p.horizonWeeks === 1
+                        ? m.rules_weeks_one()
+                        : m.rules_weeks({ n: String(p.horizonWeeks) }),
+                      holidayText(p),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </div>
                 )}
               </td>
@@ -245,7 +257,7 @@ function RulesTable({
                 </div>
                 <div className="text-sm">{link(p)}</div>
                 <div className="text-xs text-muted-foreground">
-                  {[cycleText(p), p.kind === 'flex_rest' && daysText(p), people(p)]
+                  {[cycleText(p), p.kind === 'flex_rest' && daysText(p), holidayText(p), people(p)]
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
@@ -277,6 +289,7 @@ function PolicyForm({
     allowedRestWeekdays: policy?.allowedRestWeekdays ?? [1, 2, 3, 4, 5, 6, 7],
     restDaysPerWeek: policy?.restDaysPerWeek ?? 1,
     horizonWeeks: policy?.horizonWeeks ?? 4,
+    holidayMode: policy?.holidayMode ?? ('off' as const),
   })
   const mut = useMutation({
     mutationFn: () =>
@@ -401,6 +414,26 @@ function PolicyForm({
               </p>
             )}
           </div>
+          <div className="grid content-start gap-1.5 sm:col-span-2">
+            <Label>{m.rules_holiday()}</Label>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              className="w-full"
+              value={v.holidayMode}
+              onValueChange={(x) => x && setV({ ...v, holidayMode: x as typeof v.holidayMode })}
+            >
+              {(['off', 'default', 'banked'] as const).map((mode) => (
+                <ToggleGroupItem key={mode} value={mode} className={SEGMENT}>
+                  {HOLIDAY_LABEL[mode]()}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">
+              {HOLIDAY_DESC[v.holidayMode]()}
+              {v.holidayMode !== 'off' && <> {m.rules_holiday_reset()}</>}
+            </p>
+          </div>
           <div className="grid content-start gap-1.5">
             <Label>{m.rules_horizon()}</Label>
             <Input
@@ -424,6 +457,17 @@ function PolicyForm({
       </DialogFooter>
     </form>
   )
+}
+
+const HOLIDAY_LABEL = {
+  off: m.rules_holiday_off,
+  default: m.rules_holiday_default,
+  banked: m.rules_holiday_banked,
+}
+const HOLIDAY_DESC = {
+  off: m.rules_holiday_off_desc,
+  default: m.rules_holiday_default_desc,
+  banked: m.rules_holiday_banked_desc,
 }
 
 /** 做六休一 reads in Chinese numerals; English keeps digits. */

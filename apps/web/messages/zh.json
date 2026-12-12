@@ -440,5 +440,15 @@
   "appr_err_no_code": "请填写审批流程 Code",
   "appr_err_no_actions": "请至少勾选一项操作",
   "appr_err_no_type_field": "请在表单中添加单选控件「申请类型」，选项为休息、福利假和换休，流程才能区分不同申请",
-  "sync_fill_none": "未来的日子都已排班，无需补全"
+  "sync_fill_none": "未来的日子都已排班，无需补全",
+  "rules_holiday": "法定节假日",
+  "rules_holiday_off": "不处理",
+  "rules_holiday_default": "放假",
+  "rules_holiday_banked": "存为调休",
+  "rules_holiday_off_desc": "节假日按普通日子排班，员工照常自选休息日。",
+  "rules_holiday_default_desc": "节假日自动排为休息。法定假日天数（元旦 1 天、春节 4 天、劳动节 2 天、国庆节 3 天、其余 1 天）加入排班调休余额，其余放假的日子算作每周休息。和固定双休的员工一样，只多出法定的那几天。",
+  "rules_holiday_banked_desc": "员工照常按排班上班，法定假日天数加入排班调休余额，当年内可另选日子休。依法，法定假日当天上班应支付 300% 工资，改为存调休前请先与人事确认。",
+  "rules_holiday_reset": "排班调休余额每年清零。",
+  "rules_holiday_short_default": "节假日放假",
+  "rules_holiday_short_banked": "节假日存调休"
 }

@@ -109,6 +109,8 @@ export const adminCalendar = createServerFn({ method: 'GET' })
           ),
         )
       const st = new Map(mRows.map((r) => [`${r.employeeId}:${r.date}`, r.status]))
+      const { calendarFor } = await import('#/server/services/holidays')
+      const calendar = await calendarFor(db, data.from, data.to)
       for (const dId of deptIds) {
         const dept = depts.find((d) => d.id === dId)
         const dm = members.filter((m) => m.departmentId === dId && m.kind)
@@ -122,6 +124,7 @@ export const adminCalendar = createServerFn({ method: 'GET' })
                 policyKind: m.kind!,
                 status: st.get(`${m.id}:${date}`),
               })),
+              calendar,
             ),
             min: dept?.minOnDutyByWeekday?.[isoWeekday(date) - 1] ?? dept?.minOnDuty ?? 0,
           }
@@ -226,6 +229,7 @@ export const upsertPolicyFn = createServerFn({ method: 'POST' })
       allowedRestWeekdays: z.array(z.number().int().min(1).max(7)).min(1),
       restDaysPerWeek: z.number().int().min(1).max(3),
       horizonWeeks: z.number().int().min(1).max(12),
+      holidayMode: z.enum(['off', 'default', 'banked']),
     }),
   )
   .handler(async ({ data }) => {
@@ -233,8 +237,21 @@ export const upsertPolicyFn = createServerFn({ method: 'POST' })
     const { eq } = await import('drizzle-orm')
     const { id, ...values } = data
     const [before] = id ? await db.select().from(policies).where(eq(policies.id, id)) : []
-    if (id) await db.update(policies).set(values).where(eq(policies.id, id))
-    else await db.insert(policies).values(values)
+    const holidayMode = values.kind === 'flex_rest' ? values.holidayMode : 'off'
+    const [saved] = id
+      ? await db
+          .update(policies)
+          .set({ ...values, holidayMode })
+          .where(eq(policies.id, id))
+          .returning()
+      : await db
+          .insert(policies)
+          .values({ ...values, holidayMode })
+          .returning()
+    if (saved && before?.holidayMode !== holidayMode && saved.kind === 'flex_rest') {
+      const { applyHolidays } = await import('#/server/services/holidays')
+      await applyHolidays(saved.id)
+    }
     // newly linked (or re-linked) to a Feishu group/shift: push the existing schedule there
     const linkChanged =
       before &&
@@ -311,7 +328,9 @@ export const generateHorizonFn = createServerFn({ method: 'POST' })
   .middleware([adminOnly])
   .handler(async () => {
     const { generateHorizon, resyncUpcoming } = await import('#/server/services/schedule')
+    const { applyHolidays } = await import('#/server/services/holidays')
     const generated = await generateHorizon()
+    await applyHolidays()
     // also re-send what already exists, so Feishu catches up after a rule was linked late
     return { generated, synced: await resyncUpcoming() }
   })
@@ -393,7 +412,10 @@ export const addLedgerAdjustmentFn = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data, context }) => {
     const { db, ledgerAdjustments } = await import('@jinx/db')
-    await db.insert(ledgerAdjustments).values({ ...data, createdBy: context.viewer.employee.id })
+    const { today } = await import('#/server/services/schedule')
+    await db
+      .insert(ledgerAdjustments)
+      .values({ ...data, effectiveOn: today(), createdBy: context.viewer.employee.id })
     return { ok: true }
   })
 
