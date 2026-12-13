@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   addDays,
+  firstWeekOfYear,
   canTransition,
   checkStaffing,
   companyCalendar,
@@ -108,35 +109,106 @@ describe('ledger year', () => {
     expect(credited.available).toBe(0)
     expect(credited.settled).toBe(0)
   })
-  test('a week belongs to the year of its Thursday', () => {
-    expect(weekYear('2026-12-28')).toBe(2026) // Thu 2026-12-31
-    expect(weekYear('2027-01-03')).toBe(2026)
-    expect(weekYear('2027-01-04')).toBe(2027)
-    expect(weekYear('2025-12-29')).toBe(2026) // Thu 2026-01-01
+  test('a year starts with the week of its 元旦 break, or of 1 January', () => {
+    expect(weekYear('2026-12-28')).toBe(2027) // the week of 1 January
+    expect(weekYear('2026-12-27')).toBe(2026)
+    expect(weekYear('2025-12-29')).toBe(2026)
+    // 元旦 2024 ran Sat 30 Dec – Mon 1 Jan: its first week already counts in 2024
+    const cal = companyCalendar(
+      ['2023-12-30', '2023-12-31', '2024-01-01'].map((date) => ({
+        date,
+        kind: 'holiday' as const,
+        name: '元旦',
+        statutoryDays: 1,
+      })),
+    )
+    expect(firstWeekOfYear(2024, cal)).toBe('2023-12-25')
+    expect(weekYear('2023-12-25', cal)).toBe(2024)
+    expect(weekYear('2023-12-24', cal)).toBe(2023)
+    expect(weekYear('2023-12-25')).toBe(2023) // without the break: the week of 1 January
   })
-  test('the balance starts at 0 each year, debts included', () => {
+  test('each year starts from 0, but days taken early carry over', () => {
     const base = { policyStart: '2026-06-01', restDaysPerWeek: 1, restDates: [] as string[] }
-    // 2026: three unused weeks and a grant; 2027 starts clean
+    // 2026 ended with days owed: 2027 starts from 0
     const owed = computeLedger({
       ...base,
       today: '2027-01-13',
-      restDates: ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-05'],
+      restDates: ['2026-12-21', '2027-01-05'],
       adjustments: [
         { days: 5, date: '2026-10-01' },
-        { days: 1, date: '2027-01-01' }, // 元旦 2027 counts in 2026: its week does
+        { days: 1, date: '2027-01-01' },
         { days: 2, date: '2027-01-06' },
       ],
     })
-    expect(owed.weeks.map((w) => w.weekStart)).toEqual(['2027-01-04'])
-    expect(owed.available).toBe(2)
-    // a debt at the end of 2026 is forgiven too
+    expect(owed.carried).toBe(0)
+    expect(owed.weeks.map((w) => w.weekStart)).toEqual(['2026-12-28', '2027-01-04'])
+    expect(owed.available).toBe(1 + 0 + 1 + 2)
+    // 2026 ended 2 days early: 2027 starts at −2
     const debt = computeLedger({
       ...base,
+      policyStart: '2026-12-14',
       today: '2027-01-04',
-      restDates: ['2026-12-21', '2026-12-22', '2026-12-23'],
+      restDates: ['2026-12-14', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-28'],
       adjustments: [],
     })
-    expect(debt.available).toBe(0)
+    expect(debt.carried).toBe(-2)
+    expect(debt.available).toBe(-2)
+  })
+  test('Days off and Bank them give the same days, wherever the year ends', () => {
+    // one 做六休一 person resting each Wednesday; in Days off the break replaces that week's rest,
+    // in Bank them they work the break and take the banked days in a later week instead
+    const cal = companyCalendar(
+      Object.entries({
+        '2026-10-01': ['国庆节', 3],
+        '2026-10-02': ['国庆节', 3],
+        '2026-10-03': ['国庆节', 3],
+        '2027-01-01': ['元旦', 1],
+        '2027-01-02': ['元旦', 1],
+        '2027-01-03': ['元旦', 1],
+      } as const).map(([date, [name, statutoryDays]]) => ({
+        date,
+        kind: 'holiday' as const,
+        name,
+        statutoryDays,
+      })),
+    )
+    const credits = [
+      { days: 3, date: '2026-10-01' },
+      { days: 1, date: '2027-01-01' },
+    ]
+    const wednesdays = (skip: string[]) => {
+      const out: string[] = []
+      for (let ws = '2026-01-05'; ws < '2028-01-03'; ws = addDays(ws, 7))
+        if (!skip.includes(ws)) out.push(addDays(ws, 2))
+      return out
+    }
+    const daysOff = [
+      ...wednesdays(['2026-09-28', '2026-12-28']),
+      '2026-10-01',
+      '2026-10-02',
+      '2026-10-03',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-03',
+    ]
+    const bank = [...wednesdays([]), '2026-11-09', '2026-11-10', '2026-11-12', '2027-03-01']
+    const total = (rests: string[], year: number, adjustments = credits) => {
+      const l = computeLedger({
+        policyStart: '2026-01-05',
+        today: '2028-01-10',
+        restDaysPerWeek: 1,
+        restDates: rests,
+        adjustments,
+        calendar: cal,
+        year,
+      })
+      return rests.filter((d) => weekYear(d, cal) === year).length + l.available
+    }
+    // rest taken in the year plus the balance left: the same in both modes, each year
+    expect(total(daysOff, 2026)).toBe(total(bank, 2026))
+    expect(total(daysOff, 2027)).toBe(total(bank, 2027))
+    // and both gain exactly the statutory days over a plain year of one rest a week
+    expect(total(bank, 2026)).toBe(total(wednesdays([]), 2026, []) + 3)
   })
 })
 
