@@ -28,7 +28,7 @@ import {
   requestRestFn,
   respondSwapFn,
 } from '#/fns/me'
-import { dayLabel, daysText, errorText, statusShort, swapFailText } from '#/lib/i18n'
+import { dayLabel, daysText, errorText, shortDate, statusShort, swapFailText } from '#/lib/i18n'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 
@@ -253,7 +253,13 @@ function MePage() {
               </div>
             )}
           </div>
-          <Balances isFlex={isFlex} available={cal.data?.ledger?.available} />
+          <Balances
+            isFlex={isFlex}
+            available={cal.data?.ledger?.available}
+            notes={cal.data?.holidayNotes ?? []}
+            ledgerYear={cal.data?.ledgerYear ?? 0}
+            nextYear={cal.data?.nextYear ?? null}
+          />
         </aside>
       </div>
 
@@ -297,7 +303,38 @@ function HolidayMark({ kind, name }: { kind: 'holiday' | 'workday'; name: string
   )
 }
 
-function Balances({ isFlex, available }: { isFlex: boolean; available?: number }) {
+type HolidayNote = NonNullable<Awaited<ReturnType<typeof getMyCalendar>>['holidayNotes']>[number]
+
+/** How a break counted: the same days in both modes, only taken at different times. */
+function holidayParts(n: HolidayNote, year: number) {
+  const parts =
+    n.mode === 'banked'
+      ? [m.me_holiday_work()]
+      : [
+          m.me_holiday_off({ days: daysText(n.restDays) }),
+          n.weeklyRest > 0 && m.me_holiday_weekly({ days: daysText(n.weeklyRest) }),
+          n.statutoryDays - n.banked > 0 &&
+            m.me_holiday_statutory({ days: daysText(n.statutoryDays - n.banked) }),
+          n.early > 0 && m.me_holiday_early({ days: daysText(n.early) }),
+        ]
+  if (n.banked > 0) parts.push(m.me_holiday_banked({ days: daysText(n.banked) }))
+  if (n.year !== year) parts.push(m.me_holiday_year({ year: String(n.year) }))
+  return parts.filter(Boolean).join(' · ')
+}
+
+function Balances({
+  isFlex,
+  available,
+  notes,
+  ledgerYear,
+  nextYear,
+}: {
+  isFlex: boolean
+  available?: number
+  notes: HolidayNote[]
+  ledgerYear: number
+  nextYear: { year: number; available: number } | null
+}) {
   const { data } = useQuery({
     queryKey: ['me', 'overtime'],
     queryFn: () => myOvertimeFn(),
@@ -315,6 +352,32 @@ function Balances({ isFlex, available }: { isFlex: boolean; available?: number }
           {isFlex ? (available == null ? '—' : daysText(available)) : m.me_balance_na()}
         </dd>
         {isFlex && <dd className="mt-0.5 text-xs text-muted-foreground">{m.me_balance_hint()}</dd>}
+        {isFlex && available != null && available < 0 && (
+          <dd className="mt-2 text-xs">{m.me_balance_early({ days: daysText(-available) })}</dd>
+        )}
+        {isFlex && nextYear && (
+          <dd className="mt-2 text-xs">
+            {m.me_balance_next({ year: String(nextYear.year), days: daysText(nextYear.available) })}
+          </dd>
+        )}
+        {isFlex && notes.length > 0 && (
+          <dd className="mt-3 space-y-2 border-t pt-3">
+            <p className="text-xs text-muted-foreground">{m.me_holiday_title()}</p>
+            {notes.map((n) => (
+              <div key={n.start}>
+                <p className="text-sm font-medium">
+                  {n.name}
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    {n.start === n.end
+                      ? shortDate(n.start)
+                      : `${shortDate(n.start)} – ${shortDate(n.end)}`}
+                  </span>
+                </p>
+                <p className="text-xs text-muted-foreground">{holidayParts(n, ledgerYear)}</p>
+              </div>
+            ))}
+          </dd>
+        )}
       </div>
       <div className="px-4 py-3.5">
         <dt className="text-sm text-muted-foreground">{m.me_overtime()}</dt>

@@ -157,12 +157,19 @@ export async function ledgerFor(tx: DbOrTx, emp: Employee, policy: Policy | null
     .select({ days: ledgerAdjustments.days, date: ledgerAdjustments.effectiveOn })
     .from(ledgerAdjustments)
     .where(eq(ledgerAdjustments.employeeId, emp.id))
+  // holidays decide where each year starts: read from before the policy to the year after next
+  const calendar = await calendarFor(
+    tx,
+    `${Number(since.slice(0, 4)) - 1}-12-01`,
+    `${Number(today().slice(0, 4)) + 2}-01-31`,
+  )
   return computeLedger({
     policyStart: since,
     today: today(),
     restDaysPerWeek: policy.restDaysPerWeek,
     restDates: rests.map((r) => r.date),
     adjustments: adj,
+    calendar,
     year,
   })
 }
@@ -300,12 +307,14 @@ export async function requestRest(employeeId: string, date: ISODate): Promise<Re
     if (!policy) return { ok: false, code: 'not_flex_policy', message: REJECT_MSG.not_flex_policy! }
     await lockDeptDate(tx, employee.departmentId, date)
     const days = weekDates(date)
+    // the holidays around the date are enough to tell which year its week belongs to
+    const year = weekYear(date, await calendarFor(tx, addDays(date, -14), addDays(date, 14)))
     const [savedWeek, dept, minOnDuty, ledger, calendar] = await Promise.all([
       weekOf(tx, employeeId, date),
       departmentDay(tx, employee.departmentId, date),
       minOnDutyFor(tx, employee.departmentId, date),
       // a rest in a week of next year draws on next year's balance
-      ledgerFor(tx, employee, policy, weekYear(date)),
+      ledgerFor(tx, employee, policy, year),
       calendarFor(tx, date, date),
     ])
     // rest days waiting for approval hold their slot: count them in the quota and the headcount

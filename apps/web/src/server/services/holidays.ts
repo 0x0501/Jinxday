@@ -1,10 +1,10 @@
 import {
   addDays,
   companyCalendar,
-  firstWeekOfYear,
   holidayBreaks,
   parseChineseDays,
   weekStart,
+  weekYear,
   type CalendarDay,
   type HolidayBreak,
   type ISODate,
@@ -80,12 +80,6 @@ function horizonEnd(p: Policy) {
  * year as the rest days of the break it pays for. `banked`: no earlier than the first week of the
  * year the break ends in, so a credit for 元旦 isn't wiped by the reset days after it arrives.
  */
-function creditDate(b: HolidayBreak, mode: 'default' | 'banked'): ISODate {
-  if (mode === 'default') return b.start
-  const yearStart = firstWeekOfYear(Number(b.end.slice(0, 4)))
-  return yearStart > b.start ? yearStart : b.start
-}
-
 const rangeLabel = (b: HolidayBreak) =>
   b.start === b.end ? dateLabel(b.start) : `${dateLabel(b.start)} – ${dateLabel(b.end)}`
 
@@ -133,8 +127,8 @@ export async function applyHolidays(policyId?: string) {
           )
 
       for (const b of breaks) {
-        const mode = p.holidayMode as 'default' | 'banked'
-        const effectiveOn = creditDate(b, mode)
+        // both modes date the credit at the break: it lands in the same year as the break itself
+        const effectiveOn = b.start
         const fresh = await tx
           .insert(ledgerAdjustments)
           .values(
@@ -148,7 +142,7 @@ export async function applyHolidays(policyId?: string) {
           )
           .onConflictDoNothing()
           .returning({ employeeId: ledgerAdjustments.employeeId })
-        // credits given under the other mode move to this mode's date
+        // credits dated by an earlier version move to the break
         await tx
           .update(ledgerAdjustments)
           .set({ effectiveOn })
@@ -165,8 +159,8 @@ export async function applyHolidays(policyId?: string) {
             title: `${b.name}：排班调休 +${b.statutoryDays} 天`,
             content:
               p.holidayMode === 'default'
-                ? `${rangeLabel(b)} 放假 ${b.dates.length} 天。其中 ${b.statutoryDays} 天是法定假日，已加入你的排班调休余额；其余的日子算作每周休息。`
-                : `${rangeLabel(b)} 照常按排班上班。${b.statutoryDays} 天法定假日已加入你的排班调休余额，${effectiveOn > b.start ? `${dateLabel(effectiveOn)} 起、` : ''}${effectiveOn.slice(0, 4)} 年内可以选别的日子休。`,
+                ? `${rangeLabel(b)} 放假 ${b.dates.length} 天，${b.statutoryDays} 天法定假日已加入你的排班调休余额。放假的日子先抵当周的休息，再用这 ${b.statutoryDays} 天；还不够的算提前休，之后整周没休时补回。`
+                : `${rangeLabel(b)} 照常按排班上班，${b.statutoryDays} 天法定假日已加入你的排班调休余额，可以选别的日子休。`,
             template: 'green',
           })
         if (p.holidayMode === 'default') changed += await restOnBreak(tx, members, b, now, end)
@@ -227,4 +221,87 @@ export async function calendarLabels(tx: DbOrTx, from: ISODate, to: ISODate) {
     ISODate,
     { kind: 'holiday' | 'workday'; name: string }
   >
+}
+
+/** How one holiday break counted for one person, for the balance card. */
+export interface HolidayNote {
+  name: string
+  start: ISODate
+  end: ISODate
+  mode: 'default' | 'banked'
+  /** the ledger year the break and its credit count in */
+  year: number
+  statutoryDays: number
+  /** Days off: break days that were rest */
+  restDays: number
+  /** …of which covered the week's own rest */
+  weeklyRest: number
+  /** …taken beyond the week's rest and the statutory days */
+  early: number
+  /** statutory days left in the balance */
+  banked: number
+}
+
+/** Holiday credits a person got for breaks from `from` on, and how each break counted. */
+export async function holidayNotes(
+  tx: DbOrTx,
+  employeeId: string,
+  policy: Policy,
+  from: ISODate,
+): Promise<HolidayNote[]> {
+  if (policy.kind !== 'flex_rest' || policy.holidayMode === 'off') return []
+  const credits = await tx
+    .select({ days: ledgerAdjustments.days, start: ledgerAdjustments.holidayStart })
+    .from(ledgerAdjustments)
+    .where(
+      and(eq(ledgerAdjustments.employeeId, employeeId), gte(ledgerAdjustments.holidayStart, from)),
+    )
+  if (!credits.length) return []
+  const starts = credits.map((c) => c.start!).toSorted()
+  const last = addDays(starts.at(-1)!, 14)
+  const breaks = await breaksOverlapping(tx, starts[0]!, last)
+  const cal = await calendarFor(tx, addDays(starts[0]!, -14), last)
+  const rests = (
+    await tx
+      .select({ date: scheduleDays.date })
+      .from(scheduleDays)
+      .where(
+        and(
+          eq(scheduleDays.employeeId, employeeId),
+          eq(scheduleDays.status, 'rest'),
+          gte(scheduleDays.date, weekStart(starts[0]!)),
+          lte(scheduleDays.date, last),
+        ),
+      )
+  ).map((r) => r.date)
+  const mode = policy.holidayMode
+  return credits.flatMap((c) => {
+    const b = breaks.find((x) => x.start === c.start)
+    if (!b) return []
+    const base = { name: b.name, start: b.start, end: b.end, mode, year: weekYear(b.start, cal) }
+    if (mode === 'banked')
+      return [
+        { ...base, statutoryDays: c.days, restDays: 0, weeklyRest: 0, early: 0, banked: c.days },
+      ]
+    // in each week the break touches, rest beyond the weekly entitlement counts against the credit
+    let restDays = 0
+    let extra = 0
+    for (let ws = weekStart(b.start); ws <= b.end; ws = addDays(ws, 7)) {
+      const week = rests.filter((d) => d >= ws && d <= addDays(ws, 6))
+      const onBreak = week.filter((d) => b.dates.includes(d)).length
+      restDays += onBreak
+      extra += Math.min(onBreak, Math.max(0, week.length - policy.restDaysPerWeek))
+    }
+    const used = Math.min(c.days, extra)
+    return [
+      {
+        ...base,
+        statutoryDays: c.days,
+        restDays,
+        weeklyRest: restDays - extra,
+        early: extra - used,
+        banked: c.days - used,
+      },
+    ]
+  })
 }

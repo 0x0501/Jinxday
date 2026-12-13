@@ -91,6 +91,17 @@ export const getMyCalendar = createServerFn({ method: 'GET' })
       : []
     const byId = new Map(people.map((p) => [p.id, p]))
     const ledger = await s.ledgerFor(db, employee, policy)
+    const { holidayNotes } = await import('#/server/services/holidays')
+    // breaks from the last month on, and next year's balance once something already counts in it
+    const notes = policy ? await holidayNotes(db, employee.id, policy, addDays(s.today(), -30)) : []
+    const { weekYear } = await import('@jinx/core')
+    const now = s.today()
+    const year = weekYear(now, await calendarFor(db, addDays(now, -14), addDays(now, 14)))
+    const next = ledger && (await s.ledgerFor(db, employee, policy, year + 1))
+    const nextYear =
+      next && (next.adjustments !== 0 || next.committedExtra !== 0 || next.carried !== 0)
+        ? { year: year + 1, available: next.available }
+        : null
     const { pendingRests } = await import('#/server/services/approval')
     const pending = (await pendingRests(db, [employee.id], data.from, data.to)).get(employee.id)
 
@@ -107,7 +118,11 @@ export const getMyCalendar = createServerFn({ method: 'GET' })
         settled: ledger.settled,
         adjustments: ledger.adjustments,
         committedExtra: ledger.committedExtra,
+        carried: ledger.carried,
       },
+      holidayNotes: notes,
+      ledgerYear: year,
+      nextYear,
       swaps: swaps
         .toSorted((a, b) => +b.createdAt - +a.createdAt)
         .map((x) => ({
